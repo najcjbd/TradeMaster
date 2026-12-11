@@ -311,7 +311,7 @@ Grouped by topic (the grouping does not map one-to-one onto the in-game screen):
 | Mechanism | Keep looking for cheaper | off | Leaves a "cheaper only" reservation slot |
 | Mechanism | Min lock emeralds | 1 | 1–64 |
 | Mechanism | Multi-enchantment book safeguard | off | Forces the floor to ≥ 64 (for datapacks that change the librarian profession) |
-| Mechanism | VisibleTraders compatibility | on | With [VisibleTraders](https://github.com/Ramixin/VisibleTraders) on the server, matching/locking use only server-confirmed offers and never treat its pre-shown but still-locked entries as tradable |
+| Mechanism | Trade-preview compatibility | on | With a preview mod/plugin installed, matching/locking ignore offers that only preview still-locked future trades (menu wrappers, `maxUses=0` previews, and Trade Peek level gates) |
 | Mechanism | Global timeout / duration | off / 1h | Accepts `1h`, `30min`, `1m`, `90s`; a bare number means ticks |
 | Mechanism | Phase timeouts | on | Per-phase watchdog |
 | Mechanism | Villager check interval | 1s | 1–72000 ticks |
@@ -364,7 +364,10 @@ On first launch, when this mod's config does not exist yet, the **enchantment ta
 ## Compatibility and risks
 
 - **Do not** run this alongside LibrarianTradeFinder: both intercept the same merchant packets and will fight each other.
-- **[VisibleTraders](https://github.com/Ramixin/VisibleTraders)** (optional, a **server-side mod**): it pre-shows a villager's still-locked future trades inside the merchant screen, but those entries exist only on the client and **cannot be bought early**. This mod enables "VisibleTraders compatibility" by default: matching and locking read only the **server-confirmed offer list** and never treat the pre-shown locked entries as tradable. On 1.20.5+ the server's `visibletraders:locked_trades` payload also confirms it is actually installed (older nodes always use the safe server-confirmed read without depending on that payload). Without the server mod behavior is identical to a normal server; the client mod alone does nothing.
+- **Trade-preview mods/plugins** (optional): these only DISPLAY a villager's still-locked future trades; they never make them purchasable. Matching and locking always use the server-confirmed trader list and skip preview-only offers, so the reroll loop never treats a preview as a target:
+  - client menu wrappers (VisibleTraders, and NeoForge ports such as Future Villager Trades Visible) are bypassed by reading the trader's real offer list;
+  - pure server-side previews that emit future offers with `maxUses=0` (Villager Trade Preview datapack/Fabric) are out of stock and never matched;
+  - level-gated previews with normal `maxUses` (Trade Peek) are filtered with its synced per-offer unlock levels; if one still slips through, LOCK detects it and rerolls instead of buying. The `compatibleWithVisibleTraders` switch only controls the menu-wrapper read.
 - clientcommands: only a "is it loaded" probe and a coexistence log line; **its API is not used**.
 - `tpToVillager` / `tpToItem` default to **off**; when enabled they use the `safeTp` small-step movement (server-friendly). Only turning `safeTp` off uses the raw single-packet teleport, which can be detected on anti-cheat enabled servers.
 - This is a **client** mod designed for your own rig / single-player setup.

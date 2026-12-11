@@ -1906,7 +1906,7 @@ public final class RerollController {
 				freeReroll(client, s);
 				return;
 			}
-			int slot = resolveLockSlot(offers, s);
+			int slot = resolveLockSlot(offers, s, menu);
 			if (slot < 0) {
 				// nothing on the list can be paid for at all: name what the matched offer
 				// asks for when we can point at it, otherwise stay generic
@@ -1978,6 +1978,14 @@ public final class RerollController {
 	 * without re-buying. */
 	private static void handleLockFailure(Minecraft client, RunSession s) {
 		if (lockExecutor == null) return;
+		if (lockExecutor.preview()) {
+			// the matched slot is only a PREVIEW of a trade unlocked at a later level
+			// (e.g. a server-side preview mod): nothing can be bought there, so undo
+			// the match and reroll instead of retrying or dispatching the villager
+			debug("lock: slot previews a still-locked trade, rerolling");
+			previewReroll(client, s);
+			return;
+		}
 		if (!lockExecutor.drifted() && !lockExecutor.uncertain()) {
 			// nothing was clicked, or the click was cleanly refused at the cursor check
 			lockRejected(client, s);
@@ -2577,7 +2585,20 @@ public final class RerollController {
 		RunSession s = session;
 		if (s == null || phase != Phase.CHECK_TRADE) return;
 
-		TradeMatcher.MatchedTrade hit = s.matcher.tryMatch(snapshot.offers());
+		if (TradeMasterConfig.INSTANCE.debugLog) {
+			for (int i = 0; i < snapshot.offers().size(); i++) {
+				MerchantOffer offer = snapshot.offers().get(i);
+				StringBuilder enchants = new StringBuilder();
+				for (var entry : dev.trademaster.compat.McEnchantments.of(offer.getResult()).entrySet()) {
+					var id = entry.getKey().unwrapKey().map(dev.trademaster.compat.McRegistry::keyId).orElse(null);
+					if (id != null) enchants.append(' ').append(id).append(':').append(entry.getValue());
+				}
+				debug("offer " + i + ": " + offer.getResult().getHoverName().getString()
+						+ " x" + offer.getResult().getCount() + " maxUses=" + offer.getMaxUses()
+						+ enchants + " preview=" + snapshot.isPreview(i));
+			}
+		}
+		TradeMatcher.MatchedTrade hit = s.matcher.tryMatch(snapshot.offers(), snapshot::isPreview);
 
 		// the match budget is the config's, not the player's: a combo's price can
 		// exceed the carried emeralds even though every single target fits its own
@@ -2595,7 +2616,7 @@ public final class RerollController {
 				// run is after and a single purchase does it, so buy the cheapest OTHER
 				// book that IS affordable; when nothing on the list is affordable the
 				// run stops instead of rerolling into the same unaffordable match.
-				int alt = player == null ? -1 : cheapestAffordableBookSlot(snapshot.offers(), player);
+				int alt = player == null ? -1 : cheapestAffordableBookSlot(snapshot.offers(), player, snapshot::isPreview);
 				if (alt >= 0) {
 					MerchantOffer altOffer = snapshot.offers().get(alt);
 					debug("offers: matched " + hit.price() + ", unaffordable; emergency buy at slot " + alt);
@@ -3219,6 +3240,26 @@ public final class RerollController {
 		return result;
 	}
 
+	/** The matched slot only previews a still-locked future trade: undo the match
+	 * and reroll the villager instead of re-checking the same offers. */
+	private static void previewReroll(Minecraft client, RunSession s) {
+		// like freeReroll, but the same villager would only re-offer the same preview:
+		// break the lectern / reroll instead of re-checking it. undoMatch (not
+		// resetBudget) restores the exact pre-match budget: the preview price must
+		// not become a reserve "seen price - 1" that hides later real offers
+		if (!matchLockedDone(s)) {
+			s.matcher.undoMatch(s.matchedTrade);
+		}
+		s.matchedTrade = null;
+		lockExecutor = null;
+		lockPurchaseInitiated = false;
+		lockInteracted = false;
+		lockSlotPrepared = false;
+		checkLook.reset();
+		closeMerchantMenuIfOpen(client);
+		enter(Phase.REROLL);
+	}
+
 	/** The matched offer drifted or vanished while the villager was still
 	 * unlocked: give the budget back and re-detect the fresh offers on the same
 	 * villager (a free reroll — nothing was bought). */
@@ -3333,16 +3374,22 @@ public final class RerollController {
 		return trade.purchase().resultMatches(offer.getResult());
 	}
 
-	private static int resolveLockSlot(MerchantOffers offers, RunSession s) {
+	private static int resolveLockSlot(MerchantOffers offers, RunSession s, MerchantMenu menu) {
 		TradeMatcher.MatchedTrade hit = s.matchedTrade;
 		LocalPlayer player = Minecraft.getInstance().player;
-		boolean matchedPayable = hit != null && player != null && hit.offerIndex() < offers.size()
+		java.util.function.IntPredicate skipPreview = i -> dev.trademaster.compat.PreviewCompat.isPreview(
+				offers.get(i), i, menu.containerId, menu.getTraderLevel());
+		boolean matchedIsPreview = hit != null && hit.offerIndex() >= 0 && hit.offerIndex() < offers.size()
+				&& skipPreview.test(hit.offerIndex());
+		boolean matchedPayable = hit != null && !matchedIsPreview && player != null
+				&& hit.offerIndex() < offers.size()
 				&& Preconditions.checkLockMaterials(player, OfferCosts.pricingSlots(offers.get(hit.offerIndex())));
 		if (!matchedPayable && player != null) {
 			// the matched book is unaffordable (emeralds spent, or a combo priced
 			// above what the player carries while every single target still fits):
-			// the cheapest affordable book locks the villager just as well
-			int alt = cheapestAffordableBookSlot(offers, player);
+			// the cheapest affordable real book locks the villager just as well; a
+			// preview-only slot must never be chosen for the emergency buy
+			int alt = cheapestAffordableBookSlot(offers, player, skipPreview);
 			if (alt >= 0) return alt;
 		}
 		if (hit != null && hit.offerIndex() < offers.size()
@@ -3353,7 +3400,7 @@ public final class RerollController {
 		// from a detected match, and every branch above returns. Kept so a future
 		// caller without a matched trade still gets a sane slot instead of -1.
 		for (int i = 0; i < offers.size(); i++) {
-			if (offers.get(i).getResult().is(Items.ENCHANTED_BOOK)) return i;
+			if (!skipPreview.test(i) && offers.get(i).getResult().is(Items.ENCHANTED_BOOK)) return i;
 		}
 		return -1;
 	}
@@ -3362,9 +3409,15 @@ public final class RerollController {
 	 * SHAPE is not hardcoded: custom specs (another price item, no second slot) are
 	 * valid alternatives too, and the executor fingerprints the offer it picks. */
 	private static int cheapestAffordableBookSlot(MerchantOffers offers, LocalPlayer player) {
+		return cheapestAffordableBookSlot(offers, player, index -> false);
+	}
+
+	private static int cheapestAffordableBookSlot(MerchantOffers offers, LocalPlayer player,
+			java.util.function.IntPredicate skipPreview) {
 		int bestSlot = -1;
 		int bestPrice = Integer.MAX_VALUE;
 		for (int i = 0; i < offers.size(); i++) {
+			if (skipPreview.test(i)) continue;
 			MerchantOffer offer = offers.get(i);
 			if (offer.isOutOfStock()) continue;
 			if (!offer.getResult().is(Items.ENCHANTED_BOOK)) continue;
