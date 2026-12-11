@@ -1,5 +1,6 @@
 package dev.trademaster.exec;
 
+import dev.trademaster.compat.PreviewCompat;
 import dev.trademaster.compat.VisibleTradersCompat;
 import dev.trademaster.matching.OfferCosts;
 import dev.trademaster.matching.TradeMatcher;
@@ -40,6 +41,8 @@ public class LockTradeExecutor {
 	private int confirmTicks = 0;
 	private boolean drifted = false;
 	private boolean uncertain = false;
+	/** The slot previews a still-locked future trade (nothing can be bought there). */
+	private boolean preview = false;
 	/** Nearby matching drops before the clicks (see {@link #droppedMatches}). */
 	private int droppedBaseline = -1;
 
@@ -135,6 +138,10 @@ public class LockTradeExecutor {
 	 * offer still has uses left), so the caller must not treat this as a rejection. */
 	public boolean uncertain() {
 		return this.uncertain;
+	}
+
+	public boolean preview() {
+		return this.preview;
 	}
 
 	/** The failure was an offer drift (reroll in flight), not a server rejection:
@@ -264,6 +271,13 @@ public class LockTradeExecutor {
 		var offers = VisibleTradersCompat.menuOffers(this.menu);
 		if (this.slot < 0 || this.slot >= offers.size()) return false;
 		var offer = offers.get(this.slot);
+		// a preview of a still-locked future trade (maxUses=0, or level-gated by a
+		// server-side preview mod) is never purchasable: report it separately from a
+		// drift so the controller rerolls instead of re-checking the same villager
+		if (PreviewCompat.isPreview(offer, this.slot, this.menu.containerId, this.menu.getTraderLevel())) {
+			this.preview = true;
+			return false;
+		}
 		if (offer.isOutOfStock()) return false;
 		// the whole cost shape AND the result: a custom spec may pay in another item or
 		// need no second slot, and a custom good's result is not a book at all

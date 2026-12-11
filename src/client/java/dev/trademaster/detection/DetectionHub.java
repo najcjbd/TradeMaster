@@ -2,6 +2,7 @@ package dev.trademaster.detection;
 
 import dev.trademaster.config.DetectionMode;
 import dev.trademaster.config.TradeMasterConfig;
+import dev.trademaster.compat.PreviewCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.Items;
@@ -65,6 +66,9 @@ public final class DetectionHub {
 	 * screen, and its offers are the ones still in flight). Offers packets for any
 	 * other container are not ours. */
 	private int expectedContainerId = -1;
+	/** A snapshot whose delivery waits (briefly) for Trade Peek's unlock-level sync. */
+	private @Nullable OfferSnapshot deferred = null;
+	private int deferredTicks = 0;
 
 	private DetectionHub(DetectionMode mode, boolean interceptScreens, @Nullable Merchant expectedTrader,
 			Consumer<OfferSnapshot> onResult, Consumer<String> onFail) {
@@ -188,7 +192,7 @@ public final class DetectionHub {
 		this.gotPacket = true;
 		this.packetOffers = offers;
 		if (this.mode == DetectionMode.PACKET) {
-			deliver(new OfferSnapshot(offers));
+			deliver(new OfferSnapshot(offers, containerId, expectedTraderLevel()));
 		} else {
 			tryDeliverBoth();
 		}
@@ -245,14 +249,35 @@ public final class DetectionHub {
 		if (this.eventMenu == null) return null;
 		Merchant trader = ((dev.trademaster.mixin.MerchantMenuAccessor) this.eventMenu).getTrader();
 		if (trader == null) return null;
-		return new OfferSnapshot(trader.getOffers());
+		return new OfferSnapshot(trader.getOffers(), this.eventMenu.containerId, this.eventMenu.getTraderLevel());
 	}
 
 	private void deliver(OfferSnapshot snapshot) {
 		// a late delivery (queued via Minecraft.execute) must not wipe a freshly re-armed hub
 		if (armed != this) return;
+		// Trade Peek syncs its per-offer unlock levels just after the offers packet.
+		// Matching must see them, or a level-locked preview would be taken for a real
+		// offer; wait briefly (tick() below), then deliver even without them.
+		if (snapshot.traderLevel() >= 0 && snapshot.containerId() >= 0
+				&& PreviewCompat.tradePeekLoaded()
+				&& !PreviewCompat.levelsReady(snapshot.containerId())) {
+			this.deferred = snapshot;
+			return;
+		}
+		finishDeliver(snapshot);
+	}
+
+	private void finishDeliver(OfferSnapshot snapshot) {
+		if (armed != this) return;
 		disarm();
 		this.onResult.accept(snapshot);
+	}
+
+	/** The target villager's current level: gates the preview offers a server-side
+	 * preview mod exposes with normal maxUses (Trade Peek). */
+	private int expectedTraderLevel() {
+		return this.expectedTrader instanceof net.minecraft.world.entity.npc.villager.Villager villager
+				? villager.getVillagerData().level() : -1;
 	}
 
 	private void fail(String reason) {
@@ -266,6 +291,18 @@ public final class DetectionHub {
 		DetectionHub hub = armed;
 		if (hub == null) return;
 		hub.ticksArmed++;
+		// an ACCEPTED snapshot (both feeds checked the window on receipt) must survive a
+		// pause/hitch while the level sync is awaited; expiring it here would turn an
+		// in-window answer into a failed check just because no tick ran for 3 seconds
+		if (hub.deferred != null) {
+			hub.deferredTicks++;
+			if (PreviewCompat.levelsReady(hub.deferred.containerId()) || hub.deferredTicks >= 2) {
+				OfferSnapshot pending = hub.deferred;
+				hub.deferred = null;
+				hub.finishDeliver(pending);
+			}
+			return;
+		}
 		// the SAME window the packet feed enforces (3s wall clock): a packet arriving
 		// after it is discarded there, so the check can never succeed any more — end it
 		// now instead of making the controller wait for its own tick counter, which

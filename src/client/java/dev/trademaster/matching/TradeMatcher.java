@@ -26,6 +26,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.function.IntPredicate;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -386,11 +387,18 @@ public class TradeMatcher {
 	}
 
 	public @Nullable MatchedTrade tryMatch(MerchantOffers offers) {
+		return tryMatch(offers, index -> false);
+	}
+
+	/** @param skipPreview offers that only PREVIEW a still-locked future trade; never
+	 *                    match them (see {@link dev.trademaster.compat.PreviewCompat}) */
+	public @Nullable MatchedTrade tryMatch(MerchantOffers offers, IntPredicate skipPreview) {
 		List<MatchedBook> qualifying = new ArrayList<>();
 		// scan EVERY offer: datapacks/mods can give a novice librarian several
 		// enchanted-book trades, and each book can carry several enchantments
 		for (int i = 0; i < offers.size(); i++) {
 			MerchantOffer offer = offers.get(i);
+			if (skipPreview.test(i)) continue;
 			// a sold-out offer cannot be purchased: matching it would run into a
 			// guaranteed lock rejection (and re-match it forever after the retry cap)
 			if (offer.isOutOfStock()) continue;
