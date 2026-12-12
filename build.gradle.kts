@@ -122,16 +122,6 @@ tasks.matching { it.name == "runClient" }.configureEach {
     }
 }
 
-// Dev-only fallback test: drop maLiLib from the runtime classpath so the Mod Menu
-// branch can be exercised without it (the compile classpath keeps it).
-if (hasProperty("noMalilibRuntime")) {
-    configurations.matching { it.name.contains("untimeClasspath") }.configureEach {
-        exclude(group = "maven.modrinth", module = "malilib")
-        // Loom remaps mod dependencies under this group; the hash suffix is per build
-        exclude(group = "remapped.maven.modrinth", module = "malilib-db4807d3")
-    }
-}
-
 dependencies {
     modstitch.loom {
         modstitchModImplementation("net.fabricmc.fabric-api:fabric-api:${property("deps.fabric_api")}")

@@ -24,6 +24,7 @@ import dev.trademaster.core.RerollController;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -140,7 +141,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		//? if >=1.21.1 {
 		return labeled(new ConfigBoolean(name, value, "", ""), key);
 		//?} else {
-		/*return new ConfigBoolean(name, value, "", key);*/
+		/*return new ConfigBoolean(key, value, I18n.get(key + ".comment"), key);*/
 		//?}
 	}
 
@@ -148,7 +149,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		//? if >=1.21.1 {
 		return labeled(new ConfigInteger(name, value, min, max, "", ""), key);
 		//?} else {
-		/*return new ConfigInteger(key, value, min, max, "");*/
+		/*return new ConfigInteger(key, value, min, max, I18n.get(key + ".comment"));*/
 		//?}
 	}
 
@@ -156,7 +157,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		//? if >=1.21.1 {
 		return labeled(new ConfigString(name, value, "", ""), key);
 		//?} else {
-		/*return new ConfigString(key, value, "");*/
+		/*return new ConfigString(key, value, I18n.get(key + ".comment"));*/
 		//?}
 	}
 
@@ -164,7 +165,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		//? if >=1.21.1 {
 		return labeled(new ConfigOptionList(name, value, "", ""), key);
 		//?} else {
-		/*return new ConfigOptionList(name, value, "", key);*/
+		/*return new ConfigOptionList(key, value, I18n.get(key + ".comment"), key);*/
 		//?}
 	}
 
@@ -328,7 +329,18 @@ public class MaliLibAdapter implements IConfigHandler {
 			this.optDiscountedPriceAsSalePrice.setBooleanValue(c.discountedPriceAsSalePrice);
 			chatRed("trademaster.message.price_basis_locked");
 		} else {
+			boolean turningOff = c.discountedPriceAsSalePrice && !basisRequested;
 			c.discountedPriceAsSalePrice = basisRequested;
+			if (turningOff) {
+				// caps lowered below the vanilla minimum while charged pricing was on are
+				// unreachable under base pricing: raise them now (same as the built-in row)
+				for (EnchantmentTarget target : c.enabledTargets()) {
+					int floor = Math.min(64, c.minimumEditablePrice(target.id(), target.level()));
+					if (target.maxPrice() < floor) {
+						c.enchantments.put(target.id(), target.withMaxPrice(floor));
+					}
+				}
+			}
 		}
 		c.compatibleWithVisibleTraders = this.optCompatibleWithVisibleTraders.getBooleanValue();
 		c.timeoutEnabled = this.optTimeoutEnabled.getBooleanValue();
@@ -473,7 +485,11 @@ public class MaliLibAdapter implements IConfigHandler {
 
 	private static void chatRed(String key) {
 		Minecraft client = Minecraft.getInstance();
-		if (client.player == null) return;
+		if (client.player == null) {
+			// Mod Menu opens this screen on the title screen too; there is no chat there
+			TradeMasterClient.LOGGER.warn("Trade Master settings: {}", key);
+			return;
+		}
 		McPlayer.sendSystemMessage(client.player, McText.literal("[Trade Master] ")
 				.append(McText.translatable(key).withStyle(ChatFormatting.RED)));
 	}
