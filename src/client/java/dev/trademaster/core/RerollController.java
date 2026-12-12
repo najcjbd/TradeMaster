@@ -90,6 +90,9 @@ public final class RerollController {
 	/** Consecutive dispenser OPEN failures: a missing cart may be waited out forever, a
 	 * dispenser that cannot be opened must not be. */
 	private static int dispenserFailedAttempts = 0;
+	/** Consecutive NO_CART checks: a broken refill must not wait forever. */
+	private static int dispenserNoCartChecks = 0;
+	private static boolean dispenserNoCartWarned = false;
 	private static @Nullable ButtonPresser sendAwayPresser = null;
 	private static @Nullable LockTradeExecutor lockExecutor = null;
 	private static @Nullable NamingExecutor namingExecutor = null;
@@ -307,6 +310,15 @@ public final class RerollController {
 			return false;
 		}
 		if (player == null || mc.level == null) return false;
+		// maLiLib's own config screen only pushes its edits to the model on CLOSE:
+		// starting now would snapshot the pre-edit values, so refuse and say why.
+		// This must run before the missing-position check: the model may still hold
+		// pre-edit (empty) positions and the wrong error would be reported.
+		if (dev.trademaster.config.MaliLibSupport.isConfigScreenOpen()) {
+			chat(Component.translatable("trademaster.message.config_screen_open")
+					.withStyle(ChatFormatting.RED));
+			return false;
+		}
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		// commit any in-flight settings draft FIRST: the start can come from the command
 		// or a hotkey while the settings screen is open with an unfocused draft, and the
@@ -331,13 +343,6 @@ public final class RerollController {
 		// fallback: once real coordinates are configured, a later loss of them must
 		// ask for confirmation again
 		if (regionConfigured()) regionFallbackConfirmed = false;
-		// maLiLib's own config screen only pushes its edits to the model on CLOSE:
-		// starting now would snapshot the pre-edit values, so refuse and say why
-		if (dev.trademaster.config.MaliLibSupport.isConfigScreenOpen()) {
-			chat(Component.translatable("trademaster.message.config_screen_open")
-					.withStyle(ChatFormatting.RED));
-			return false;
-		}
 		// the confirmation is only valid for the world it was granted in: entering
 		// another world must ask again instead of silently using that world's sphere
 		Object level = Minecraft.getInstance().level;
@@ -478,6 +483,9 @@ public final class RerollController {
 		deferredManualStop = false;
 		deferredStopTicks = 0;
 		professionHealCycles = 0;
+		professionStableTicks = 0;
+		dispenserNoCartChecks = 0;
+		dispenserNoCartWarned = false;
 		cursorBlockTicks = 0;
 		strayChestTicks = 0;
 		sneakPaused = false;
@@ -984,6 +992,7 @@ public final class RerollController {
 		}
 		guardian = new LecternGuardian();
 		professionHealCycles = 0;
+		professionStableTicks = 0;
 		enter(Phase.ENSURE_LECTERN);
 	}
 
@@ -1102,16 +1111,25 @@ public final class RerollController {
 			case HAS_CART -> {
 				releaseCheck();
 				dispenserFailedAttempts = 0;
+				dispenserNoCartChecks = 0;
+				dispenserNoCartWarned = false;
 				return true;
 			}
 			case NO_CART -> {
-				// transient by design: the clone command refills the dispenser. The open
-				// itself worked, so the consecutive-failure counter starts over.
+				// transient by design: the clone/hopper refills the dispenser. The open
+				// itself worked, so the consecutive-failure counter starts over. A refill
+				// that stays broken, however, must not wait forever.
+				boolean announce = !dispenserNoCartWarned;
 				releaseCheck();
 				dispenserFailedAttempts = 0;
-				if (dispenserWaitTicks == 0) {
+				if (announce) {
+					dispenserNoCartWarned = true;
 					chat(Component.translatable("trademaster.message.dispenser_no_cart")
 							.withStyle(ChatFormatting.YELLOW));
+				}
+				if (++dispenserNoCartChecks >= 5) {
+					stop(Component.translatable("trademaster.message.dispenser_no_cart_stop"), ChatFormatting.RED);
+					return false;
 				}
 				dispenserWaitTicks = 20 * 60;
 				debug("summon: dispenser has no minecart yet, retrying in a minute");
@@ -1269,6 +1287,7 @@ public final class RerollController {
 			debug("await-villager: villager arrived at detection point (profession=" + professionName(profession) + ")");
 			s.villager = villager;
 			professionHealCycles = 0;
+			professionStableTicks = 0;
 			guardian = new LecternGuardian();
 			enter(Phase.ENSURE_LECTERN);
 			return;
@@ -1348,6 +1367,7 @@ public final class RerollController {
 		checkLook.reset();
 		lockSlotPrepared = false;
 		professionHealCycles = 0;
+		professionStableTicks = 0;
 		interactFailTicks = 0;
 		nonLibrarianTicks = 0;
 		cursorBlockTicks = 0;
@@ -1436,6 +1456,7 @@ public final class RerollController {
 				awaitNextVillager(client, s);
 			} else {
 				professionHealCycles = 0;
+				professionStableTicks = 0;
 				urgentProfessionHeal = false;
 			}
 			return;
@@ -1461,6 +1482,7 @@ public final class RerollController {
 			debug("wait-profession: stale reference, switched to librarian at arrival point");
 			s.villager = found;
 			professionHealCycles = 0;
+			professionStableTicks = 0;
 			return;
 		}
 		// Self-heal after 10s (or immediately when CHECK_TRADE falls back with
@@ -1578,6 +1600,7 @@ public final class RerollController {
 				closeMerchantMenuIfOpen(client);
 				s.villager = replacement;
 				professionHealCycles = 0;
+				professionStableTicks = 0;
 				interactFailTicks = 0;
 				checkLook.reset();
 			} else {
@@ -1879,6 +1902,15 @@ public final class RerollController {
 			}
 			MerchantOffers offers = VisibleTradersCompat.menuOffers(menu);
 			if (offers.isEmpty()) return; // offers packet not applied yet
+			// Trade Peek's unlock levels sync just after the menu opens; choosing the
+			// emergency alt before they arrive can pick a still-locked preview. Wait for
+			// the sync briefly (bounded by the LOCK phase timeout), like detection does.
+			if (s.matchedTrade != null
+					&& dev.trademaster.compat.PreviewCompat.tradePeekLoaded()
+					&& !dev.trademaster.compat.PreviewCompat.levelsReady(menu.containerId)
+					&& phaseTicks < 60) {
+				return;
+			}
 			if (s.matchedTrade != null && !matchedOfferUnchanged(offers, s.matchedTrade)) {
 				// the offer recorded at detection is gone or drifted (profession
 				// auto-reroll regenerated the menu: same enchantment at a higher
@@ -3582,6 +3614,7 @@ public final class RerollController {
 		lockSlotPrepared = false;
 		lockExhaustionDepositPending = false;
 		professionHealCycles = 0;
+		professionStableTicks = 0;
 		interactFailTicks = 0;
 		nonLibrarianTicks = 0;
 		cursorBlockTicks = 0;

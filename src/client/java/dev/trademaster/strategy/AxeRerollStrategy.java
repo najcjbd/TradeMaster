@@ -251,6 +251,7 @@ public class AxeRerollStrategy implements RerollStrategy {
 				if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
 					return StepResult.RUNNING;
 				}
+				if (SafeTeleport.isActive()) return StepResult.RUNNING;
 			}
 			session.movementGuard.permitTp(returnPos);
 			mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(

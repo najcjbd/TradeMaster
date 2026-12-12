@@ -31,7 +31,7 @@ Minecraft **26.2**（Fabric、**纯客户端**）的图书管理员附魔书交�
 | 运行侧 | **纯客户端**（`"environment": "client"`，无需装到服务端） |
 | 必需前置 | Fabric API（0.154.2+26.2）；**maLiLib**（≥0.29.3）为可选推荐：装了就用 maLiLib 的界面/热键，不装则用自带界面 |
 | 构建 | Gradle 9.6.1 + Fabric Loom **1.17.21** |
-| 可选前置 | Mod Menu（有 maLiLib 时打开 maLiLib 配置界面，镜像标量设置（含发射器坐标）；存储箱、附魔目标、货品、别名、键位仍在 `V` 六页签）、clientcommands（仅共存探测，**无 API 耦合**） |
+| 可选前置 | Mod Menu（有 maLiLib 时打开 maLiLib 配置界面，镜像标量设置（含发射器坐标）；存储箱、附魔目标、货品、别名、键位与村民设置（工作方块/职业/不可交易表）仍在 `V` 六页签）、clientcommands（仅共存探测，**无 API 耦合**） |
 | 许可证 | **GPL-3.0** |
 
 ## 安装

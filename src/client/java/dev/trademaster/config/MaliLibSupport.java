@@ -5,7 +5,6 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
 
-import java.lang.reflect.InvocationTargetException;
 
 /**
  * Loads the maLiLib bridge only when maLiLib is installed. This class itself has NO
@@ -47,8 +46,9 @@ public final class MaliLibSupport {
 		invoke("register");
 	}
 
-	public static @Nullable Screen createConfigScreen() {
-		return invoke("createConfigScreen") instanceof Screen screen ? screen : null;
+	public static @Nullable Screen createConfigScreen(Screen parent) {
+		return invoke("createConfigScreen", new Class<?>[]{Screen.class}, parent) instanceof Screen screen
+				? screen : null;
 	}
 
 	public static JsonObject writeHotkeys() {
@@ -88,9 +88,10 @@ public final class MaliLibSupport {
 				BRIDGE_METHODS.put(key, cached);
 			}
 			return cached.invoke(null, args);
-		} catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException
-				| InvocationTargetException e) {
-			dev.trademaster.TradeMaster.LOGGER.error("maLiLib bridge call {} failed", method, e);
+		} catch (Throwable t) {
+			// an API drift or failed class init in maLiLib must degrade to the built-in
+			// screen, never crash the client during init
+			dev.trademaster.TradeMaster.LOGGER.error("maLiLib bridge call {} failed", method, t);
 			return null;
 		}
 	}

@@ -18,8 +18,8 @@ public final class MaliLibBootstrap {
 				.registerInitializationHandler(MaliLibAdapter::register);
 	}
 
-	public static Screen createConfigScreen() {
-		return MaliLibAdapter.INSTANCE.get();
+	public static Screen createConfigScreen(Screen parent) {
+		return MaliLibAdapter.INSTANCE.get(parent);
 	}
 
 	public static JsonObject writeHotkeys() {

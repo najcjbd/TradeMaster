@@ -39,6 +39,10 @@ public class TradeMaster implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		// load the saved model BEFORE any config screen can run: Mod Menu exposes the
+		// screen on the title screen, and saving the factory defaults there would erase
+		// the user's enchantment table/positions
+		ConfigLoad.initialLoad();
 		MaliLibSupport.register();
 		dev.trademaster.compat.ClientCommandsIntegration.probe();
 

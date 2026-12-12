@@ -48,7 +48,7 @@ public class ConnectionMixin {
 				}
 			}
 		} else if (packet instanceof ClientboundMerchantOffersPacket offersPacket) {
-			DetectionHub.onOffersPacket(offersPacket.getOffers(), offersPacket.getContainerId());
+			DetectionHub.onOffersPacket(offersPacket.getOffers(), offersPacket.getContainerId(), offersPacket.getVillagerLevel());
 		} else if (packet instanceof ClientboundLoginPacket) {
 			// a fresh connection may point at a different server: forget the last
 			// session's VisibleTraders discovery until its payload proves it again

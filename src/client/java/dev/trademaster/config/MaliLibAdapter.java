@@ -25,6 +25,7 @@ import fi.dy.masa.malilib.hotkeys.KeyAction;
 import fi.dy.masa.malilib.registry.Registry;
 import fi.dy.masa.malilib.util.data.ModInfo;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.resources.Identifier;
@@ -553,12 +554,16 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 
 	@Override
 	public GuiBase get() {
+		return get(null);
+	}
+
+	public GuiBase get(@Nullable Screen parent) {
 		TradeMaster.LOGGER.info("maLiLib requested the Trade Master config screen");
 		if (this.genericOptions.isEmpty()) {
 			buildOptions();
 		}
 		refreshFromModel();
-		return new ConfigGui();
+		return new ConfigGui(parent);
 	}
 
 	public List<IConfigBase> getGenericOptions() {
@@ -692,8 +697,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	}
 
 	private class ConfigGui extends GuiConfigsBase {
-		ConfigGui() {
-			super(10, 50, TradeMaster.MOD_ID, null, "trademaster.malilib.title");
+		ConfigGui(@Nullable Screen parent) {
+			super(10, 50, TradeMaster.MOD_ID, parent, "trademaster.malilib.title");
 		}
 
 		@Override

@@ -226,6 +226,7 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 					this.returning = true;
 					return true;
 				}
+				if (allowSafe && TradeMasterConfig.INSTANCE.safeTp && SafeTeleport.isActive()) return true;
 				session.movementGuard.permitTp(returnPos);
 				mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
 						returnPos.x, returnPos.y, returnPos.z, true, false));

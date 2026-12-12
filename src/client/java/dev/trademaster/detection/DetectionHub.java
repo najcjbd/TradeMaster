@@ -122,10 +122,10 @@ public final class DetectionHub {
 
 	// ---- mixin feeds -------------------------------------------------------
 
-	public static void onOffersPacket(MerchantOffers offers, int containerId) {
+	public static void onOffersPacket(MerchantOffers offers, int containerId, int villagerLevel) {
 		DetectionHub hub = armed;
 		if (hub == null) return;
-		Minecraft.getInstance().execute(() -> hub.feedPacket(offers, containerId));
+		Minecraft.getInstance().execute(() -> hub.feedPacket(offers, containerId, villagerLevel));
 	}
 
 	/** PACKET channel: a merchant screen open was suppressed; the latest one is the
@@ -164,7 +164,7 @@ public final class DetectionHub {
 
 	// ---- per-check logic ---------------------------------------------------
 
-	private void feedPacket(MerchantOffers offers, int containerId) {
+	private void feedPacket(MerchantOffers offers, int containerId, int villagerLevel) {
 		if (this.gotPacket) return;
 		// an offers packet arriving >3s after arming cannot be our own interact's
 		// answer (that is RTT-scale) on ANY channel: it is a different villager's
@@ -192,7 +192,7 @@ public final class DetectionHub {
 		this.gotPacket = true;
 		this.packetOffers = offers;
 		if (this.mode == DetectionMode.PACKET) {
-			deliver(new OfferSnapshot(offers, containerId, expectedTraderLevel()));
+			deliver(new OfferSnapshot(offers, containerId, villagerLevel > 0 ? villagerLevel : expectedTraderLevel()));
 		} else {
 			tryDeliverBoth();
 		}
