@@ -289,5 +289,6 @@
   "trademaster.offer.invalid_nbt": "NBT 无效：请输入 SNBT 复合标签（留空 = 不按 NBT 过滤）",
   "trademaster.offer.unknown_item": "没有这个物品 id",
   "trademaster.offer.filter_result": "结果物品",
-  "trademaster.offer.filter_nbt_exclude": "排除 NBT"
+  "trademaster.offer.filter_nbt_exclude": "排除 NBT",
+  "trademaster.settings.safeTp.comment": "客户端与服务器一起以 ≤0.25 格的小步移动，而不是单个原始传送包。只有想用旧的快速原始传送时才关闭；它可能被反作弊标记。"
 }

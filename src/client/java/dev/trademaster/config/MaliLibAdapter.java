@@ -366,7 +366,18 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 			this.optDiscountedPriceAsSalePrice.setBooleanValue(c.discountedPriceAsSalePrice);
 			chatRed("trademaster.message.price_basis_locked");
 		} else {
+			boolean turningOff = c.discountedPriceAsSalePrice && !basisRequested;
 			c.discountedPriceAsSalePrice = basisRequested;
+			if (turningOff) {
+				// caps lowered below the vanilla minimum while charged pricing was on are
+				// unreachable under base pricing: raise them now (same as the built-in row)
+				for (EnchantmentTarget target : c.enabledTargets()) {
+					int floor = Math.min(64, c.minimumEditablePrice(target.id(), target.level()));
+					if (target.maxPrice() < floor) {
+						c.enchantments.put(target.id(), target.withMaxPrice(floor));
+					}
+				}
+			}
 		}
 		c.compatibleWithVisibleTraders = this.optCompatibleWithVisibleTraders.getBooleanValue();
 		c.timeoutEnabled = this.optTimeoutEnabled.getBooleanValue();

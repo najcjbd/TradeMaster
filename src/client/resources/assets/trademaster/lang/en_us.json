@@ -289,5 +289,6 @@
   "trademaster.offer.invalid_nbt": "Invalid NBT: enter a SNBT compound (blank = no NBT filter)",
   "trademaster.offer.unknown_item": "No such item id",
   "trademaster.offer.filter_result": "Result item",
-  "trademaster.offer.filter_nbt_exclude": "Exclude NBT"
+  "trademaster.offer.filter_nbt_exclude": "Exclude NBT",
+  "trademaster.settings.safeTp.comment": "Move the client and server together in small (<=0.25 block) steps instead of one raw teleport packet. Turn off only if you want the old fast/raw teleport; it may be flagged by anti-cheat."
 }
