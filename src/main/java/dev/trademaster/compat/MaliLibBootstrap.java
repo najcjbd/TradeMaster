@@ -7,6 +7,10 @@ import net.minecraft.client.gui.screens.Screen;
  * {@link MaliLibSupport} so a game without maLiLib never resolves it. */
 public final class MaliLibBootstrap {
 
+	public static void register() {
+		MaliLibAdapter.register();
+	}
+
 	public static Screen createConfigScreen(Screen parent) {
 		MaliLibAdapter.register();
 		return MaliLibAdapter.INSTANCE.screen(parent);

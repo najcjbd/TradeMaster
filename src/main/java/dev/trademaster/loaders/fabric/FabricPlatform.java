@@ -39,6 +39,7 @@ public class FabricPlatform implements TradeMasterPlatform {
 	private KeyMapping openMenuKey;
 	private KeyMapping startStopKey;
 	private KeyMapping pickPositionKey;
+	private boolean malilibRegisterAttempted;
 
 	private static KeyMapping register(String name, int code) {
 		//? if >=26.1 {
@@ -57,6 +58,12 @@ public class FabricPlatform implements TradeMasterPlatform {
 	}
 
 	private void onClientTick(Minecraft client) {
+		if (!this.malilibRegisterAttempted) {
+			// first client tick: every mod (including maLiLib) has finished initializing,
+			// so the optional config handler/registry can be registered safely
+			this.malilibRegisterAttempted = true;
+			dev.trademaster.compat.MaliLibSupport.register();
+		}
 		RerollController.tick(client);
 		while (this.openMenuKey != null && this.openMenuKey.consumeClick()) {
 			// the screen's lists assume an in-game world: don't open it from the

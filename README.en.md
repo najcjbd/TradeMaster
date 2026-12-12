@@ -350,9 +350,9 @@ Grouped by topic (the grouping does not map one-to-one onto the in-game screen):
 
 Two entry points: the in-game hotkey `V` **always** opens the built-in six-tab screen (touch-screen friendly); the **Mod Menu config button** opens the maLiLib config screen when a satisfying maLiLib is installed, otherwise the same built-in six-tab screen. Tabs: **enchantments / settings / keybinds / aliases / offers / villagers**. It shares the **same** `config/trade-master.json` with the other branches.
 
-> The maLiLib screen mirrors the scalar settings (mechanism / positions / anti-cheat, including the dispenser position); the chest list, enchantment targets, goods, aliases and keybinds remain in the six-tab screen opened with `V`.
+> The maLiLib screen mirrors the scalar settings (mechanism / positions / anti-cheat, including the dispenser position); the chest list, enchantment targets, goods, aliases, keybinds and villager settings (work block/profession/non-tradeable list) remain in the six-tab screen opened with `V`.
 
-> **Minimum maLiLib** (older automatically falls back to the built-in screen): 1.18.2 `0.12.3-alpha.1` / 1.19.2 `0.13.0` / 1.20.1 `0.16.3` / 1.21.1 `0.21.10` / 1.21.4 `0.23.5` / 1.21.5 `0.24.3` / 1.21.8 `0.25.7` / 26.1 `0.28.13` / 26.2 `0.29.7` / 26.3 `0.30.3`. The same floor is written into each jar's `recommends`.
+> **Minimum maLiLib** (older automatically falls back to the built-in screen): 1.18.2 `0.12.3-alpha.1` / 1.19.2 `0.13.0` / 1.20.1 `0.16.3` / 1.21.1 `0.21.10` / 1.21.4 `0.23.5` / 1.21.5 `0.24.3` / 1.21.8 `0.25.7` / 26.1 `0.28.13` / 26.2 `0.29.3` / 26.3 `0.30.3`. The same floor is written into each jar's `recommends`.
 
 > The **Aliases** tab lets you give any enchantment a custom display name (the name used when anvil-naming a villager). Blank = default name; the name **must not duplicate another ENABLED enchantment's alias or name** (a duplicate turns the row red and is not saved; the check covers enabled targets only, matching the deduction index). It only changes the display name, never any trade condition.
 

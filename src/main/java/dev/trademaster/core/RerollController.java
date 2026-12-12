@@ -95,6 +95,9 @@ public final class RerollController {
 	/** Consecutive dispenser OPEN failures: a missing cart may be waited out forever, a
 	 * dispenser that cannot be opened must not be. */
 	private static int dispenserFailedAttempts = 0;
+	/** Consecutive NO_CART checks: a broken refill must not wait forever. */
+	private static int dispenserNoCartChecks = 0;
+	private static boolean dispenserNoCartWarned = false;
 	private static @Nullable ButtonPresser sendAwayPresser = null;
 	private static @Nullable LockTradeExecutor lockExecutor = null;
 	private static @Nullable NamingExecutor namingExecutor = null;
@@ -491,6 +494,8 @@ public final class RerollController {
 		deferredStopTicks = 0;
 		professionHealCycles = 0;
 		professionStableTicks = 0;
+		dispenserNoCartChecks = 0;
+		dispenserNoCartWarned = false;
 		cursorBlockTicks = 0;
 		strayChestTicks = 0;
 		sneakPaused = false;
@@ -1118,16 +1123,25 @@ public final class RerollController {
 			case HAS_CART -> {
 				releaseCheck();
 				dispenserFailedAttempts = 0;
+				dispenserNoCartChecks = 0;
+				dispenserNoCartWarned = false;
 				return true;
 			}
 			case NO_CART -> {
-				// transient by design: the clone command refills the dispenser. The open
-				// itself worked, so the consecutive-failure counter starts over.
+				// transient by design: the clone/hopper refills the dispenser. The open
+				// itself worked, so the consecutive-failure counter starts over. A refill
+				// that stays broken, however, must not wait forever.
+				boolean announce = !dispenserNoCartWarned;
 				releaseCheck();
 				dispenserFailedAttempts = 0;
-				if (dispenserWaitTicks == 0) {
+				if (announce) {
+					dispenserNoCartWarned = true;
 					chat(McText.translatable("trademaster.message.dispenser_no_cart")
 							.withStyle(ChatFormatting.YELLOW));
+				}
+				if (++dispenserNoCartChecks >= 5) {
+					stop(McText.translatable("trademaster.message.dispenser_no_cart_stop"), ChatFormatting.RED);
+					return false;
 				}
 				dispenserWaitTicks = 20 * 60;
 				debug("summon: dispenser has no minecart yet, retrying in a minute");
@@ -1900,6 +1914,15 @@ public final class RerollController {
 			}
 			MerchantOffers offers = VisibleTradersCompat.menuOffers(menu);
 			if (offers.isEmpty()) return; // offers packet not applied yet
+			// Trade Peek's unlock levels sync just after the menu opens; choosing the
+			// emergency alt before they arrive can pick a still-locked preview. Wait for
+			// the sync briefly (bounded by the LOCK phase timeout), like detection does.
+			if (s.matchedTrade != null
+					&& dev.trademaster.compat.PreviewCompat.tradePeekLoaded()
+					&& !dev.trademaster.compat.PreviewCompat.levelsReady(menu.containerId)
+					&& phaseTicks < 60) {
+				return;
+			}
 			if (s.matchedTrade != null && !matchedOfferUnchanged(offers, s.matchedTrade)) {
 				// the offer recorded at detection is gone or drifted (profession
 				// auto-reroll regenerated the menu: same enchantment at a higher

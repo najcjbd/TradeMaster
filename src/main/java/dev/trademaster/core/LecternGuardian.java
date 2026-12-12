@@ -185,6 +185,7 @@ public class LecternGuardian {
 					&& SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
 				return StepResult.RUNNING;
 			}
+			if (SafeTeleport.isActive()) return StepResult.RUNNING;
 			session.movementGuard.permitTp(returnPos);
 			McPackets.sendMovePlayerPos(mc.getConnection(), returnPos.x, returnPos.y, returnPos.z, true, false);
 			this.tpReturnPos = null;
@@ -313,6 +314,7 @@ public class LecternGuardian {
 					&& SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
 				return StepResult.RUNNING;
 			}
+			if (SafeTeleport.isActive()) return StepResult.RUNNING;
 			session.movementGuard.permitTp(returnPos);
 			McPackets.sendMovePlayerPos(mc.getConnection(), returnPos.x, returnPos.y, returnPos.z, true, false);
 			this.tpReturnPos = null;

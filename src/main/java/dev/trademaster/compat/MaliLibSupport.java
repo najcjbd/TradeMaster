@@ -49,6 +49,15 @@ public final class MaliLibSupport {
 		return result;
 	}
 
+	public static void register() {
+		if (!available()) return;
+		try {
+			bootstrap().getMethod("register").invoke(null);
+		} catch (Throwable t) {
+			TradeMasterClient.LOGGER.warn("maLiLib early config registration failed", t);
+		}
+	}
+
 	public static @Nullable Screen createConfigScreen(Screen parent) {
 		if (!available()) return null;
 		try {

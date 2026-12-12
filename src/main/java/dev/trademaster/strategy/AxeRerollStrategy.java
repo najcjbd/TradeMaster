@@ -254,6 +254,7 @@ public class AxeRerollStrategy implements RerollStrategy {
 				if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
 					return StepResult.RUNNING;
 				}
+				if (SafeTeleport.isActive()) return StepResult.RUNNING;
 				// a blocked return must not strand the player: fall back to the raw return
 			}
 			session.movementGuard.permitTp(returnPos);
