@@ -31,7 +31,7 @@ Set up a lectern and two buttons (summon / send-away) and the mod will:
 | Side | **Client only** (`"environment": "client"`, no server installation) |
 | Required | Fabric API (0.154.2+26.2); **maLiLib** (>=0.29.3) is optional/recommended: with it you get its config UI/hotkeys, without it the built-in UI |
 | Build | Gradle 9.6.1 + Fabric Loom **1.17.21** |
-| Optional | Mod Menu (opens the maLiLib config screen when maLiLib is present, otherwise the built-in six-tab screen), clientcommands (coexistence probe only, **no API coupling**) |
+| Optional | Mod Menu (with maLiLib: its config screen, mirroring scalar settings including the dispenser position; without: the built-in six-tab screen; chests, targets, goods, aliases and keybinds stay in the `V` screen), clientcommands (coexistence probe only, **no API coupling**) |
 | License | **GPL-3.0** |
 
 ## Installation

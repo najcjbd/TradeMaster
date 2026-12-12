@@ -67,8 +67,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	private ConfigInteger optPostDispatchBreakRetries;
 	private ConfigBoolean optMultiEnchantProtection;
 	private ConfigInteger optPlaceDelay, optInteractDelay;
-	private ConfigBoolean optLegit, optSlow, optTp, optTpItem, optProtectAxe, optStopOnMove;
-	private ConfigString optLecternPos, optSummonButtonPos, optSendAwayButtonPos;
+	private ConfigBoolean optLegit, optSlow, optTp, optTpItem, optSafeTp, optProtectAxe, optStopOnMove;
+	private ConfigString optLecternPos, optSummonButtonPos, optSendAwayButtonPos, optDispenserPos;
 	private ConfigString optRegionOrigin, optRegionDelta;
 	private ConfigInteger optSphereRadius;
 	private ConfigBoolean optGrindstone;
@@ -78,7 +78,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	 * widgets: applyToModel skips options whose text never changed, so a
 	 * position captured by the picker hotkey while this GUI was open cannot be
 	 * clobbered by the stale open-time snapshot on close. */
-	private String snapshotLecternPos = "", snapshotSummonPos = "", snapshotSendAwayPos = "";
+	private String snapshotLecternPos = "", snapshotSummonPos = "", snapshotSendAwayPos = "", snapshotDispenserPos = "";
 	private String snapshotRegionOrigin = "", snapshotRegionDelta = "";
 	private String snapshotGrindstonePos = "", snapshotCurseDropDir = "", snapshotCustomCurses = "";
 
@@ -240,6 +240,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 				"trademaster.settings.tpToVillager");
 		this.optTpItem = labeled(new ConfigBoolean("tpToItem", d.tpToItem, "", ""),
 				"trademaster.settings.tpToItem");
+		this.optSafeTp = labeled(new ConfigBoolean("safeTp", d.safeTp, "", ""),
+				"trademaster.settings.safeTp");
 		this.optProtectAxe = labeled(new ConfigBoolean("preventAxeBreaking", d.preventAxeBreaking, "", ""),
 				"trademaster.settings.preventAxeBreaking");
 		this.optStopOnMove = labeled(new ConfigBoolean("stopOnPlayerMove", d.stopOnPlayerMove, "", ""),
@@ -255,6 +257,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 				"trademaster.settings.summonButtonPos");
 		this.optSendAwayButtonPos = labeled(new ConfigString("sendAwayButtonPos", posToString(d.sendAwayButtonPos), "", ""),
 				"trademaster.settings.sendAwayButtonPos");
+		this.optDispenserPos = labeled(new ConfigString("dispenserPos", posToString(d.dispenserPos), "", ""),
+				"trademaster.settings.dispenserPos");
 		this.optRegionOrigin = labeled(new ConfigString("villagerRegionOrigin", posToString(d.villagerRegionOrigin), "", ""),
 				"trademaster.settings.villagerRegionOrigin");
 		this.optRegionDelta = labeled(new ConfigString("villagerRegionDelta", posToString(d.villagerRegionDelta), "", ""),
@@ -282,9 +286,9 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 				this.optPostDispatchBreakRetries, this.optMultiEnchantProtection,
 				this.optDisplayRolls, this.optDebugLog,
 				this.optNaming, this.optForceNamePriceOne,
-				this.optLegit, this.optSlow, this.optTp, this.optTpItem, this.optProtectAxe, this.optStopOnMove,
+				this.optLegit, this.optSlow, this.optTp, this.optTpItem, this.optSafeTp, this.optProtectAxe, this.optStopOnMove,
 				this.optPlaceDelay, this.optInteractDelay,
-				this.optLecternPos, this.optSummonButtonPos, this.optSendAwayButtonPos,
+				this.optLecternPos, this.optSummonButtonPos, this.optSendAwayButtonPos, this.optDispenserPos,
 				this.optRegionOrigin, this.optRegionDelta, this.optSphereRadius,
 				this.optGrindstone, this.optGrindstoneOpenRetries, this.optGrindstonePos, this.optCurseDropDir, this.optCustomCurses));
 	}
@@ -319,6 +323,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		this.optSlow.setBooleanValue(c.slowMode);
 		this.optTp.setBooleanValue(c.tpToVillager);
 		this.optTpItem.setBooleanValue(c.tpToItem);
+		this.optSafeTp.setBooleanValue(c.safeTp);
 		this.optProtectAxe.setBooleanValue(c.preventAxeBreaking);
 		this.optStopOnMove.setBooleanValue(c.stopOnPlayerMove);
 		this.optPlaceDelay.setIntegerValue(c.placeDelay);
@@ -326,6 +331,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		this.optLecternPos.setStringValue(posToString(c.lecternPos));
 		this.optSummonButtonPos.setStringValue(posToString(c.summonButtonPos));
 		this.optSendAwayButtonPos.setStringValue(posToString(c.sendAwayButtonPos));
+		this.optDispenserPos.setStringValue(posToString(c.dispenserPos));
 		this.optRegionOrigin.setStringValue(posToString(c.villagerRegionOrigin));
 		this.optRegionDelta.setStringValue(posToString(c.villagerRegionDelta));
 		this.optSphereRadius.setIntegerValue(c.villagerSphereRadius);
@@ -337,6 +343,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		this.snapshotLecternPos = this.optLecternPos.getStringValue();
 		this.snapshotSummonPos = this.optSummonButtonPos.getStringValue();
 		this.snapshotSendAwayPos = this.optSendAwayButtonPos.getStringValue();
+		this.snapshotDispenserPos = this.optDispenserPos.getStringValue();
 		this.snapshotRegionOrigin = this.optRegionOrigin.getStringValue();
 		this.snapshotRegionDelta = this.optRegionDelta.getStringValue();
 		this.snapshotGrindstonePos = this.optGrindstonePos.getStringValue();
@@ -404,6 +411,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		if (c.slowMode) c.legitMode = true;
 		c.tpToVillager = this.optTp.getBooleanValue();
 		c.tpToItem = this.optTpItem.getBooleanValue();
+		c.safeTp = this.optSafeTp.getBooleanValue();
 		c.preventAxeBreaking = this.optProtectAxe.getBooleanValue();
 		c.stopOnPlayerMove = this.optStopOnMove.getBooleanValue();
 		c.placeDelay = this.optPlaceDelay.getIntegerValue();
@@ -411,6 +419,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		applyPosIfEdited(this.optLecternPos, this.snapshotLecternPos, c.lecternPos, v -> c.lecternPos = v, true, true);
 		applyPosIfEdited(this.optSummonButtonPos, this.snapshotSummonPos, c.summonButtonPos, v -> c.summonButtonPos = v, true, true);
 		applyPosIfEdited(this.optSendAwayButtonPos, this.snapshotSendAwayPos, c.sendAwayButtonPos, v -> c.sendAwayButtonPos = v, true, true);
+		applyPosIfEdited(this.optDispenserPos, this.snapshotDispenserPos, c.dispenserPos, v -> c.dispenserPos = v, true, false);
 		applyPosIfEdited(this.optRegionOrigin, this.snapshotRegionOrigin, c.villagerRegionOrigin, v -> c.villagerRegionOrigin = v, true, false);
 		if (!this.snapshotRegionDelta.equals(this.optRegionDelta.getStringValue())) {
 			applyDelta(this.optRegionDelta, c.villagerRegionDelta, v -> c.villagerRegionDelta = v);
