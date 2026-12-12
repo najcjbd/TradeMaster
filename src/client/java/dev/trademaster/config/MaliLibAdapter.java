@@ -90,8 +90,9 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	 * guarantee our entrypoint runs after maLiLib's. */
 	public static void register() {
 		ConfigManager.getInstance().registerConfigHandler(TradeMaster.MOD_ID, INSTANCE);
-		Registry.CONFIG_SCREEN.registerConfigScreenFactory(
-				new ModInfo(TradeMaster.MOD_ID, "Trade Master", INSTANCE));
+		Registry.CONFIG_SCREEN.registerConfigScreenFactory(new ModInfo(
+				TradeMaster.MOD_ID, "Trade Master",
+				() -> (GuiBase) INSTANCE.get(Minecraft.getInstance().gui.screen())));
 		InputEventHandler.getKeybindManager().registerKeybindProvider(INSTANCE);
 		HOTKEY_START_STOP.getKeybind().setCallback((action, key) -> {
 			// activateOn=BOTH fires on press AND release; act on the press edge
@@ -170,7 +171,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	// order is (name, value, comment, prettyName). Point both at lang keys so the
 	// label and the detail come out in the game language.
 	private static <T extends IConfigBase> T labeled(T option, String key) {
-		((fi.dy.masa.malilib.config.options.ConfigBase<?>) option).setTranslatedName(key);
+		((fi.dy.masa.malilib.config.options.ConfigBase<?>) option).setTranslatedName(I18n.get(key));
 		option.setComment(key + ".comment");
 		return option;
 	}
@@ -563,7 +564,11 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 			buildOptions();
 		}
 		refreshFromModel();
-		return new ConfigGui(parent);
+		ConfigGui gui = new ConfigGui(parent);
+		// GuiConfigsBase ignores the constructor's parent argument from 0.16.3 on;
+		// setParent is what closeGui() uses to return to Mod Menu.
+		gui.setParent(parent);
+		return gui;
 	}
 
 	public List<IConfigBase> getGenericOptions() {
