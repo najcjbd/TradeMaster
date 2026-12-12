@@ -87,7 +87,8 @@ public class MaliLibAdapter implements IConfigHandler {
 		// no Registry and are reached through Mod Menu only.
 		//? if >=1.21.1 {
 		Registry.CONFIG_SCREEN.registerConfigScreenFactory(new ModInfo(
-				TradeMasterClient.MOD_ID, "Trade Master", () -> (GuiBase) INSTANCE.screen(null)));
+				TradeMasterClient.MOD_ID, "Trade Master",
+				() -> (GuiBase) INSTANCE.screen(McClient.screen(Minecraft.getInstance()))));
 		//?}
 		registered = true;
 		TradeMasterClient.LOGGER.info("Registered the Trade Master config with maLiLib");
@@ -96,7 +97,11 @@ public class MaliLibAdapter implements IConfigHandler {
 	public Screen screen(Screen parent) {
 		if (this.genericOptions.isEmpty()) buildOptions();
 		refreshFromModel();
-		return new ConfigGui(parent);
+		ConfigGui gui = new ConfigGui(parent);
+		// GuiConfigsBase ignores the constructor's parent argument from 0.16.3 on;
+		// setParent is what closeGui() uses to return to Mod Menu.
+		gui.setParent(parent);
+		return gui;
 	}
 
 	public static boolean isConfigScreenOpen() {
@@ -171,7 +176,7 @@ public class MaliLibAdapter implements IConfigHandler {
 
 	private static <T extends IConfigBase> T labeled(T option, String key) {
 		//? if >=1.21.1 {
-		((ConfigBase<?>) option).setTranslatedName(key);
+		((ConfigBase<?>) option).setTranslatedName(I18n.get(key));
 		option.setComment(key + ".comment");
 		//?} else {
 		/*((ConfigBase<?>) option).setComment("");*/
