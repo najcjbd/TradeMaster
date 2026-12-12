@@ -1,5 +1,7 @@
 import java.io.File
 import java.nio.file.Files
+import org.gradle.api.tasks.JavaExec
+import org.gradle.jvm.toolchain.JavaLanguageVersion
 import java.nio.file.StandardCopyOption
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -50,6 +52,7 @@ modstitch {
         replacementProperties.put("minecraft_version", minecraft)
         prop("deps.fabric_loader") { replacementProperties.put("fabric_loader_version", it) }
         prop("deps.fabric_api") { replacementProperties.put("fabric_api_version", it.substringBefore('+')) }
+        prop("deps.malilib") { replacementProperties.put("malilib_min_version", it) }
     }
 
     // Fabric Loom (Fabric targets).
@@ -102,6 +105,33 @@ stonecutter {
     }
 }
 
+// Dev runs must use the JVM the target Minecraft generation supports; Gradle itself
+// still runs on 25 because Modstitch requires it.
+tasks.matching { it.name == "runClient" }.configureEach {
+    if (this is JavaExec) {
+        // Gradle itself must run on 25 (Modstitch), but each Minecraft generation needs
+        // its own JVM: 1.18-1.20 -> 17, 1.21.x -> 21, 26.x -> 25.
+        val target = when {
+            minecraft == "1.18.2" || minecraft == "1.19.2" || minecraft == "1.20.1" -> 17
+            minecraft.startsWith("1.21") -> 21
+            else -> 25
+        }
+        javaLauncher.set(javaToolchains.launcherFor {
+            languageVersion.set(JavaLanguageVersion.of(target))
+        })
+    }
+}
+
+// Dev-only fallback test: drop maLiLib from the runtime classpath so the Mod Menu
+// branch can be exercised without it (the compile classpath keeps it).
+if (hasProperty("noMalilibRuntime")) {
+    configurations.matching { it.name.contains("untimeClasspath") }.configureEach {
+        exclude(group = "maven.modrinth", module = "malilib")
+        // Loom remaps mod dependencies under this group; the hash suffix is per build
+        exclude(group = "remapped.maven.modrinth", module = "malilib-db4807d3")
+    }
+}
+
 dependencies {
     modstitch.loom {
         modstitchModImplementation("net.fabricmc.fabric-api:fabric-api:${property("deps.fabric_api")}")
@@ -109,6 +139,11 @@ dependencies {
         // provide it in the dev runtime, but never bundle it into the released jar
         prop("deps.modmenu") {
             modstitchModImplementation("maven.modrinth:modmenu:$it")
+        }
+        // optional maLiLib integration: compile against the node's minimum version; the
+        // released jar only "recommends" it and the adapter is loaded reflectively
+        prop("deps.malilib") {
+            modstitchModImplementation("maven.modrinth:malilib:$it")
         }
     }
 
@@ -128,6 +163,22 @@ tasks.withType<Test>().configureEach {
 // same, so rewrite just the header in the final jar for those targets (26.x uses Loader
 // 0.19.3, which accepts classTweaker as-is).
 val nodeLoaderVersion = findProperty("deps.fabric_loader") as? String
+// Fabric Loader 0.16.x cannot parse Modstitch's classTweaker v1 header in the DEV run
+// either (the final-jar rewrite below only fixed the released jar). Rewrite the
+// processed resource so runClient sees the legacy accessWidener header too.
+if (modstitch.isLoom && nodeLoaderVersion != null && nodeLoaderVersion.startsWith("0.16")) {
+    tasks.named("processResources") {
+        doLast {
+            val f = layout.buildDirectory.file("resources/main/trade-master.accesswidener").get().asFile
+            if (f.exists()) {
+                val text = f.readText()
+                if (text.startsWith("classTweaker")) {
+                    f.writeText(text.replaceFirst(Regex("^classTweaker\\s+v1\\s+"), "accessWidener v2 "))
+                }
+            }
+        }
+    }
+}
 if (modstitch.isLoom && nodeLoaderVersion != null && nodeLoaderVersion.startsWith("0.16")) {
     modstitch.finalJarTask.configure {
         doLast {

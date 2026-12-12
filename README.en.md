@@ -27,12 +27,12 @@ Set up a lectern and two buttons (summon / send-away) and the mod will:
 |---|---|
 | Game version | Minecraft **1.18.2–26.3** (10 Fabric nodes; Forge/NeoForge targets were removed) |
 | Loader | Fabric Loader (version depends on the MC node) |
-| maLiLib | Optional/recommended on the 26.2 main build; Fabric may log a soft "recommends" warning when absent — not an error |
+| maLiLib | Optional/recommended on every node (not bundled): with a maLiLib meeting that node's minimum, Mod Menu opens the maLiLib config screen; absent/too old → the built-in six-tab screen. Fabric may log a soft "recommends" warning |
 | Java | **JDK 25 to build**; runtime Java follows the MC version (17+ for 1.18.2) |
 | Side | **Client only** (`"environment": "client"`, no server installation) |
 | Required | The matching **Fabric API** |
 | Build | Gradle 9.6.1 + Stonecutter 0.9.8 + Modstitch 0.8.5 |
-| Optional | clientcommands (coexistence probe only, **no API coupling**); **Mod Menu** (optional, opens the six-tab mod screen); this multiversion tree does not depend on maLiLib. The optional-maLiLib 26.2 build lives on `main` as a single jar: maLiLib is used when installed, otherwise the built-in UI |
+| Optional | clientcommands (coexistence probe only, **no API coupling**); **Mod Menu** (optional, opens the six-tab mod screen); **maLiLib** is also optional/recommended (not bundled): a satisfying version routes Mod Menu to its config screen, otherwise the built-in screen; the `V` hotkey always opens the built-in screen. The 26.2 `main` tree remains a single jar (requires maLiLib >= 0.29.3) |
 | License | **GPL-3.0** |
 
 ## Installation
@@ -348,7 +348,11 @@ Grouped by topic (the grouping does not map one-to-one onto the in-game screen):
 
 ## Config entry points
 
-There are two entries to the same six-tab screen: the in-game menu (hotkey `V`, touch-screen friendly) and the optional **Mod Menu config button**; the tabs are **enchantments / settings / keybinds / aliases / offers / villagers**. It shares the **same** `config/trade-master.json` with the other branches; maLiLib is not wired.
+Two entry points: the in-game hotkey `V` **always** opens the built-in six-tab screen (touch-screen friendly); the **Mod Menu config button** opens the maLiLib config screen when a satisfying maLiLib is installed, otherwise the same built-in six-tab screen. Tabs: **enchantments / settings / keybinds / aliases / offers / villagers**. It shares the **same** `config/trade-master.json` with the other branches.
+
+> The maLiLib screen mirrors the scalar settings (mechanism / positions / anti-cheat, including the dispenser position); the chest list, enchantment targets, goods, aliases and keybinds remain in the six-tab screen opened with `V`.
+
+> **Minimum maLiLib** (older automatically falls back to the built-in screen): 1.18.2 `0.12.3-alpha.1` / 1.19.2 `0.13.0` / 1.20.1 `0.16.3` / 1.21.1 `0.21.10` / 1.21.4 `0.23.5` / 1.21.5 `0.24.3` / 1.21.8 `0.25.7` / 26.1 `0.28.13` / 26.2 `0.29.7` / 26.3 `0.30.3`. The same floor is written into each jar's `recommends`.
 
 > The **Aliases** tab lets you give any enchantment a custom display name (the name used when anvil-naming a villager). Blank = default name; the name **must not duplicate another ENABLED enchantment's alias or name** (a duplicate turns the row red and is not saved; the check covers enabled targets only, matching the deduction index). It only changes the display name, never any trade condition.
 
@@ -404,7 +408,7 @@ The derived parts have been rewritten/split up to fit this project's structure.
 | Fabric API | Apache-2.0 | Required |
 | clientcommands | LGPL-3.0-or-later | Optional (coexistence probe only) |
 
-Mod Menu is an optional prerequisite: without it use `V`; with it, Mod Menu opens the same six-tab screen. maLiLib is not wired and is **not** a dependency of this branch.
+Mod Menu is optional: without it use `V`. With Mod Menu: if a satisfying maLiLib is also installed, its config button opens the maLiLib config screen; otherwise it opens the built-in six-tab screen. The `V` hotkey is unaffected and always opens the built-in screen.
 
 Those licenses apply to those projects; this mod does not bundle their jars.
 

@@ -25,6 +25,9 @@
     "minecraft": "${minecraft_version}",
     "fabric-api": ">=${fabric_api_version}"
   },
+  "recommends": {
+    "malilib": ">=${malilib_min_version}"
+  },
   "suggests": {
     "modmenu": "*"
   }

@@ -314,6 +314,12 @@ public final class RerollController {
 			return false;
 		}
 		if (player == null || mc.level == null) return false;
+		// the maLiLib settings screen only pushes its edits into the model when it closes;
+		// starting now would snapshot the pre-edit values
+		if (dev.trademaster.compat.MaliLibSupport.isConfigScreenOpen()) {
+			chat(McText.translatable("trademaster.message.config_screen_open").withStyle(ChatFormatting.RED));
+			return false;
+		}
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		// commit any in-flight settings draft FIRST: the start can come from the command
 		// or a hotkey while the settings screen is open with an unfocused draft, and the
