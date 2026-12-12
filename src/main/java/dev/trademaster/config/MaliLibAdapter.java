@@ -82,7 +82,6 @@ public class MaliLibAdapter implements IConfigHandler {
 	 * depending on it. */
 	public static void register() {
 		if (registered) return;
-		registered = true;
 		ConfigManager.getInstance().registerConfigHandler(TradeMasterClient.MOD_ID, INSTANCE);
 		// 1.21.1+ lets maLiLib's own config menu list this mod too; older versions have
 		// no Registry and are reached through Mod Menu only.
@@ -90,6 +89,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		Registry.CONFIG_SCREEN.registerConfigScreenFactory(new ModInfo(
 				TradeMasterClient.MOD_ID, "Trade Master", () -> (GuiBase) INSTANCE.screen(null)));
 		//?}
+		registered = true;
 		TradeMasterClient.LOGGER.info("Registered the Trade Master config with maLiLib");
 	}
 
