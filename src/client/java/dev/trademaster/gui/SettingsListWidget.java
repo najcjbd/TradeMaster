@@ -21,10 +21,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget.Row> {
+public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget.Row> implements ClickableList {
 
 	/** A lower-pitched click for a refused action. */
 	private static void playDeny() {
+
 		Minecraft.getInstance().getSoundManager().play(
 				net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
 						net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 0.5F));
@@ -1592,5 +1593,13 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			}
 			return false;
 		}
+	}
+
+	@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (Row entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
 	}
 }

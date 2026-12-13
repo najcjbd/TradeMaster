@@ -9,9 +9,10 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 
 /** Read-only keybind display; editing happens in the maLiLib config screen. */
-public class KeybindsListWidget extends AbstractSelectionList<KeybindsListWidget.KeyRow> {
+public class KeybindsListWidget extends AbstractSelectionList<KeybindsListWidget.KeyRow> implements ClickableList {
 
 	public KeybindsListWidget(Minecraft client, int width, int height, int top, int itemHeight) {
+
 		super(client, width, height, top, itemHeight);
 		addEntry(new KeyRow("key.trade-master.open_menu",
 				() -> dev.trademaster.TradeMaster.getOpenMenuKey().getTranslatedKeyMessage().getString()));
@@ -82,5 +83,13 @@ public class KeybindsListWidget extends AbstractSelectionList<KeybindsListWidget
 			context.text(font, Component.literal("[" + keys + "]"),
 					x + this.getWidth() - font.width("[" + keys + "]") - 10, y + 6, 0xFFE0E000);
 		}
+	}
+
+	@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (KeyRow entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
 	}
 }

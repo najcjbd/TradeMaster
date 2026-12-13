@@ -322,7 +322,21 @@ public class TradeMasterScreen extends Screen {
 				}
 			}
 		}
-		return super.mouseClicked(click, doubled);
+		boolean handled = super.mouseClicked(click, doubled);
+		if (!handled) handled = activateCurrentList(click, doubled);
+		return handled;
+	}
+
+	private boolean activateCurrentList(MouseButtonEvent click, boolean doubled) {
+		ClickableList list = switch (this.tab) {
+			case ENCHANTMENTS -> this.enchantmentsList;
+			case SETTINGS -> this.settingsList;
+			case KEYBINDS -> this.keybindsList;
+			case ALIASES -> this.aliasesList;
+			case OFFERS -> this.offersList;
+			case VILLAGERS -> this.villagersList;
+		};
+		return list != null && list.activateAt(click, doubled);
 	}
 
 	@Override

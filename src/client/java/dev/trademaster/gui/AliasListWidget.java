@@ -31,9 +31,10 @@ import java.util.Map;
  * applied on focus loss (or when the screen closes) — the same discipline as the
  * settings rows, so a half-typed alias can never end up in a villager's name.
  */
-public class AliasListWidget extends AbstractSelectionList<AliasListWidget.AliasRow> {
+public class AliasListWidget extends AbstractSelectionList<AliasListWidget.AliasRow> implements ClickableList {
 
 	public AliasListWidget(Minecraft client, int width, int height, int top, int itemHeight) {
+
 		super(client, width, height, top, itemHeight);
 		TradeMasterConfig.INSTANCE.enchantments.keySet().stream()
 				.sorted(Comparator.comparing(Identifier::toString))
@@ -452,5 +453,13 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 		public boolean mouseReleased(MouseButtonEvent click) {
 			return this.field.mouseReleased(click);
 		}
+	}
+
+	@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (AliasRow entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
 	}
 }

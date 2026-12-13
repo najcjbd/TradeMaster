@@ -13,12 +13,13 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEntry> {
+public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEntry> implements ClickableList {
 
 	public Button resetButton;
 	public Button selectAllButton;
 
 	public EnchantmentsListWidget(Minecraft client, int width, int height, int top, int itemHeight) {
+
 		super(client, width, height, top, itemHeight);
 
 		for (var entry : TradeMasterConfig.INSTANCE.enchantments.entrySet()) {
@@ -218,5 +219,13 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 			}
 		}
 		return null;
+	}
+
+	@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (EnchantmentEntry entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
 	}
 }

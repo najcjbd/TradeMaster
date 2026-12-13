@@ -31,7 +31,7 @@ import java.util.function.Consumer;
  * text names nothing (unknown or empty) shows a red hint instead of the config being silently
  * broken, and the chosen profession may not be one that can never trade.
  */
-public class VillagersListWidget extends AbstractSelectionList<VillagersListWidget.Row> {
+public class VillagersListWidget extends AbstractSelectionList<VillagersListWidget.Row> implements ClickableList {
 
 	private static final int FIELD_WIDTH = 150;
 	private static final int FIELD_GAP = 6;
@@ -44,6 +44,7 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 	private boolean suppressFocusClear = false;
 
 	public VillagersListWidget(Minecraft client, int width, int height, int top, int itemHeight) {
+
 		super(client, width, height, top, itemHeight);
 		this.addEntry(new IdRow("trademaster.column.workBlock", TradeMasterConfig.INSTANCE.workBlockId,
 				ID_MAX_LENGTH, "trademaster.villagers.unknown_block", VillagersListWidget::workBlockError,
@@ -501,5 +502,13 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 			result = result.substring(0, result.length() - 1);
 		}
 		return result + "…";
+	}
+
+	@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (Row entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
 	}
 }
