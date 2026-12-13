@@ -55,7 +55,26 @@ import java.util.List;
  * cost on either side. Drafts commit on focus loss / screen close, like every other
  * tab; every field width shrinks with the row, so a narrow screen cannot overflow.
  */
-public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row> {
+public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row> implements ClickableList {
+
+	//? if >=26.1 {
+	/*@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (Row entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
+	}*/
+	//?} else {
+	@Override
+	public boolean activateAt(double mouseX, double mouseY, int button) {
+		for (Row entry : this.children()) {
+			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+		}
+		return false;
+	}
+	//?}
+
 
 	/** The list's left edge: 1.20.1 exposes protected x0/y0; 1.20.2+ inherits
 	 * AbstractContainerWidget's getX/getY. */

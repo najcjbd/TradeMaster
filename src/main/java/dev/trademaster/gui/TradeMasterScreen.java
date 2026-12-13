@@ -376,14 +376,46 @@ public class TradeMasterScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
 		if (click.button() != 0) return super.mouseClicked(click, doubled);
-		return handleMouseClicked(click.x(), click.y(), click.button(), doubled) || super.mouseClicked(click, doubled);
+		boolean handled = handleMouseClicked(click.x(), click.y(), click.button(), doubled);
+		if (!handled) handled = super.mouseClicked(click, doubled);
+		if (!handled) handled = activateCurrentList(click, doubled);
+		return handled;
 	}*/
 	//?} else {
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
 		if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
-		return handleMouseClicked(mouseX, mouseY, button, false) || super.mouseClicked(mouseX, mouseY, button);
+		boolean handled = handleMouseClicked(mouseX, mouseY, button, false);
+		if (!handled) handled = super.mouseClicked(mouseX, mouseY, button);
+		if (!handled) handled = activateCurrentList(mouseX, mouseY, button);
+		return handled;
+	}
+	//?}
+
+	//? if >=26.1 {
+	/*private boolean activateCurrentList(MouseButtonEvent click, boolean doubled) {
+		ClickableList list = switch (this.tab) {
+			case ENCHANTMENTS -> this.enchantmentsList;
+			case SETTINGS -> this.settingsList;
+			case KEYBINDS -> this.keybindsList;
+			case ALIASES -> this.aliasesList;
+			case OFFERS -> this.offersList;
+			case VILLAGERS -> this.villagersList;
+		};
+		return list != null && list.activateAt(click, doubled);
+	}*/
+	//?} else {
+	private boolean activateCurrentList(double mouseX, double mouseY, int button) {
+		ClickableList list = switch (this.tab) {
+			case ENCHANTMENTS -> this.enchantmentsList;
+			case SETTINGS -> this.settingsList;
+			case KEYBINDS -> this.keybindsList;
+			case ALIASES -> this.aliasesList;
+			case OFFERS -> this.offersList;
+			case VILLAGERS -> this.villagersList;
+		};
+		return list != null && list.activateAt(mouseX, mouseY, button);
 	}
 	//?}
 

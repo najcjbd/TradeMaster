@@ -16,7 +16,26 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEntry> {
+public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEntry> implements ClickableList {
+
+	//? if >=26.1 {
+	/*@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (EnchantmentEntry entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
+	}*/
+	//?} else {
+	@Override
+	public boolean activateAt(double mouseX, double mouseY, int button) {
+		for (EnchantmentEntry entry : this.children()) {
+			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+		}
+		return false;
+	}
+	//?}
+
 
 	/** The list's left edge: 1.20.1 exposes protected x0/y0; 1.20.2+ inherits
 	 * AbstractContainerWidget's getX/getY. */

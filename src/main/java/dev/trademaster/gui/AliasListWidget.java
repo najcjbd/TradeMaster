@@ -41,7 +41,26 @@ import java.util.Map;
  * applied on focus loss (or when the screen closes) — the same discipline as the
  * settings rows, so a half-typed alias can never end up in a villager's name.
  */
-public class AliasListWidget extends AbstractSelectionList<AliasListWidget.AliasRow> {
+public class AliasListWidget extends AbstractSelectionList<AliasListWidget.AliasRow> implements ClickableList {
+
+	//? if >=26.1 {
+	/*@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (AliasRow entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
+	}*/
+	//?} else {
+	@Override
+	public boolean activateAt(double mouseX, double mouseY, int button) {
+		for (AliasRow entry : this.children()) {
+			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+		}
+		return false;
+	}
+	//?}
+
 
 	/** The list's left edge: 1.20.1 exposes protected x0/y0; 1.20.2+ inherits
 	 * AbstractContainerWidget's getX/getY. */

@@ -35,7 +35,25 @@ import org.jetbrains.annotations.Nullable;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget.Row> {
+public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget.Row> implements ClickableList {
+
+	//? if >=26.1 {
+	/*@Override
+	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		for (Row entry : this.children()) {
+			if (entry.mouseClicked(event, doubled)) return true;
+		}
+		return false;
+	}*/
+	//?} else {
+	@Override
+	public boolean activateAt(double mouseX, double mouseY, int button) {
+		for (Row entry : this.children()) {
+			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+		}
+		return false;
+	}
+	//?}
 
 	/** A red chat notice for a refused setting change. */
 	private static void chatRed(String key) {
