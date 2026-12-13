@@ -322,9 +322,24 @@ public class TradeMasterScreen extends Screen {
 				}
 			}
 		}
-		boolean handled = super.mouseClicked(click, doubled);
+		boolean handled = dispatchToChildren(click, doubled);
 		if (!handled) handled = activateCurrentList(click, doubled);
 		return handled;
+	}
+
+	// Vanilla 26.x routes a click to only the FIRST child whose bounds contain it, and
+	// reports the click handled even when that child does nothing. Touch launchers then
+	// lose row taps. Mirror maLiLib's screens: dispatch to every child explicitly and
+	// stop only on a child that actually consumed the click.
+	private boolean dispatchToChildren(MouseButtonEvent click, boolean doubled) {
+		for (net.minecraft.client.gui.components.events.GuiEventListener child : this.children()) {
+			if (child.isMouseOver(click.x(), click.y()) && child.mouseClicked(click, doubled)) {
+				this.setFocused(child);
+				this.setDragging(true);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private boolean activateCurrentList(MouseButtonEvent click, boolean doubled) {
