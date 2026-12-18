@@ -222,7 +222,7 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 				Vec3 returnPos = this.tpReturnPos == null ? player.position() : null;
 				boolean started = config.safeTp
 						? SafeTeleport.start(target, session.movementGuard, null)
-						: SafeTeleport.instant(target, session.movementGuard)
+						: SafeTeleport.startInstant(target, session.movementGuard, null)
 								|| SafeTeleport.start(target, session.movementGuard, null);
 				if (started) {
 					this.lastPickupTarget = nearest;
@@ -255,9 +255,7 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 			}
 			if (!allowSafe) {
 				if (session != null) {
-					if (!SafeTeleport.instant(returnPos, session.movementGuard)) {
-						SafeTeleport.force(returnPos, session.movementGuard);
-					}
+					SafeTeleport.force(returnPos, session.movementGuard);
 				}
 				this.tpReturnPos = null;
 				return false;
@@ -267,9 +265,10 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 				return false;
 			}
 			if (!TradeMasterConfig.INSTANCE.safeTp
-					&& SafeTeleport.instant(returnPos, session.movementGuard)) {
-				this.tpReturnPos = null;
-				return false;
+					&& SafeTeleport.startInstant(returnPos, session.movementGuard,
+							() -> this.tpReturnPos = null)) {
+				this.returning = true;
+				return true;
 			}
 			if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
 				this.returning = true;

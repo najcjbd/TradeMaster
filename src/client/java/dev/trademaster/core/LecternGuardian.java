@@ -287,7 +287,7 @@ public class LecternGuardian {
 			Vec3 returnPos = this.tpReturnPos == null ? player.position() : null;
 			boolean started = TradeMasterConfig.INSTANCE.safeTp
 					? SafeTeleport.start(target, session.movementGuard, null)
-					: SafeTeleport.instant(target, session.movementGuard)
+					: SafeTeleport.startInstant(target, session.movementGuard, null)
 							|| SafeTeleport.start(target, session.movementGuard, null);
 			if (started) {
 				this.lastPickupTarget = nearest;
@@ -316,11 +316,10 @@ public class LecternGuardian {
 			if (SafeTeleport.isActive()) return true;
 			return true;
 		}
-		if (SafeTeleport.instant(returnPos, session.movementGuard)) {
-			this.tpReturnPos = null;
-			return false;
-		}
-		if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
+		if (SafeTeleport.startInstant(returnPos, session.movementGuard,
+				() -> this.tpReturnPos = null)
+				|| SafeTeleport.start(returnPos, session.movementGuard,
+						() -> this.tpReturnPos = null)) {
 			return true;
 		}
 		return true;
@@ -347,9 +346,7 @@ public class LecternGuardian {
 		if (this.tpReturnPos != null) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.getConnection() != null && this.session != null) {
-				if (!SafeTeleport.instant(this.tpReturnPos, this.session.movementGuard)) {
-					SafeTeleport.force(this.tpReturnPos, this.session.movementGuard);
-				}
+				SafeTeleport.force(this.tpReturnPos, this.session.movementGuard);
 			}
 			this.tpReturnPos = null;
 		}

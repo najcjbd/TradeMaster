@@ -162,10 +162,10 @@ public class AxeRerollStrategy implements RerollStrategy {
 					return StepResult.RUNNING;
 				}
 				// blocked safe path: never fall back to a raw jump; just skip the tp
-			} else if (SafeTeleport.instant(tpTarget, session.movementGuard)) {
-				this.tpReturnPos = returnPos;
-			} else if (SafeTeleport.start(tpTarget, session.movementGuard,
-					() -> this.enterAfterVillagerTp(config))) {
+			} else if (SafeTeleport.startInstant(tpTarget, session.movementGuard,
+					() -> this.enterAfterVillagerTp(config))
+					|| SafeTeleport.start(tpTarget, session.movementGuard,
+							() -> this.enterAfterVillagerTp(config))) {
 				this.tpReturnPos = returnPos;
 				return StepResult.RUNNING;
 			}
@@ -232,7 +232,7 @@ public class AxeRerollStrategy implements RerollStrategy {
 			Vec3 returnPos = this.tpReturnPos == null ? player.position() : null;
 			boolean started = config.safeTp
 					? SafeTeleport.start(target, session.movementGuard, null)
-					: SafeTeleport.instant(target, session.movementGuard)
+					: SafeTeleport.startInstant(target, session.movementGuard, null)
 							|| SafeTeleport.start(target, session.movementGuard, null);
 			if (started) {
 				this.lastPickupTarget = nearest;
@@ -264,9 +264,10 @@ public class AxeRerollStrategy implements RerollStrategy {
 				}
 				if (SafeTeleport.isActive()) return StepResult.RUNNING;
 				return StepResult.RUNNING;
-			} else if (SafeTeleport.instant(returnPos, session.movementGuard)) {
-				this.tpReturnPos = null;
-			} else if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
+			} else if (SafeTeleport.startInstant(returnPos, session.movementGuard,
+					() -> this.tpReturnPos = null)
+					|| SafeTeleport.start(returnPos, session.movementGuard,
+							() -> this.tpReturnPos = null)) {
 				return StepResult.RUNNING;
 			} else {
 				return StepResult.RUNNING;
@@ -335,9 +336,7 @@ public class AxeRerollStrategy implements RerollStrategy {
 		if (this.tpReturnPos != null) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.getConnection() != null && this.session != null) {
-				if (!SafeTeleport.instant(this.tpReturnPos, this.session.movementGuard)) {
-					SafeTeleport.force(this.tpReturnPos, this.session.movementGuard);
-				}
+				SafeTeleport.force(this.tpReturnPos, this.session.movementGuard);
 			}
 			this.tpReturnPos = null;
 		}
