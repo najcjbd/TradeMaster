@@ -90,11 +90,18 @@ test {
 }
 
 // Loom's arm64 native processor requests a natives-linux-arm64 artifact for every
-// LWJGL module; Mojang does not publish one for the patched 26.x freetype build,
-// which breaks testRuntimeClasspath resolution on Linux arm64. Unit tests do not
-// load native FreeType, so drop that module from the test runtime only.
-configurations.matching { it.name == 'testRuntimeClasspath' }.configureEach {
-	exclude group: 'org.lwjgl', module: 'lwjgl-freetype'
+// LWJGL module; Mojang does not publish one for the patched 26.x freetype build.
+// Gradle test runtimes substitute the plain LWJGL FreeType build (which has the arm64
+// native) so the game can still start; the shipped mod does not bundle LWJGL.
+configurations.matching {
+	it.name == 'runtimeClasspath' || it.name == 'testRuntimeClasspath' || it.name == 'gametestRuntimeClasspath'
+}.configureEach {
+	if (System.getProperty('os.name').toLowerCase().contains('linux')
+			&& System.getProperty('os.arch') in ['aarch64', 'arm64']) {
+		resolutionStrategy.dependencySubstitution {
+			substitute module('org.lwjgl:lwjgl-freetype') using module('org.lwjgl:lwjgl-freetype:3.4.1')
+		}
+	}
 }
 
 processClientResources {

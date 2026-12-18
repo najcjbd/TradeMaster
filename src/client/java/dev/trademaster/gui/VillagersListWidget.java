@@ -1,5 +1,6 @@
 package dev.trademaster.gui;
 
+import dev.trademaster.compat.McEditBox;
 import dev.trademaster.config.TradeMasterConfig;
 import dev.trademaster.strategy.RigTarget;
 import net.minecraft.client.Minecraft;
@@ -215,7 +216,7 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, FIELD_WIDTH, 14,
 					Component.literal("villager id"));
 			this.field.setMaxLength(maxLength);
-			this.field.setValue(value);
+			McEditBox.setValue(this.field, value);
 			this.field.setResponder(text -> this.dirty = true);
 			this.setter = setter;
 		}
@@ -243,7 +244,7 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 			}
 			// setValue always fires the responder (which would set dirty again): re-sync
 			// the text first and clear the flag last
-			if (!value.equals(this.field.getValue())) this.field.setValue(value);
+			if (!value.equals(this.field.getValue())) McEditBox.setValue(this.field, value);
 			this.dirty = false;
 			this.setter.accept(value);
 		}
@@ -256,7 +257,7 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 			this.commit();
 			String value = normalized();
 			if (value == null || hintFor(this.field.getValue()) != null) {
-				this.field.setValue(storedValue());
+				McEditBox.setValue(this.field, storedValue());
 				this.dirty = false;
 			}
 		}
@@ -507,9 +508,25 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 	@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
 		if (!this.isMouseOver(event.x(), event.y())) return false;
-		for (Row entry : this.children()) {
-			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+		blurFieldsOutside(event.x(), event.y());
+		this.suppressFocusClear = true;
+		try {
+			for (Row entry : this.children()) {
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
 		}
-		return false;
+	}
+
+	@Override
+	public void blurFieldsOutside(double mouseX, double mouseY) {
+		for (Row row : this.children()) {
+			if (!row.field.isMouseOver(mouseX, mouseY)) {
+				row.reconcileOnFocusLoss();
+				row.field.setFocused(false);
+			}
+		}
 	}
 }

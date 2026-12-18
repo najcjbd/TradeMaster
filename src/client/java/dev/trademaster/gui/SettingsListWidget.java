@@ -1,5 +1,6 @@
 package dev.trademaster.gui;
 
+import dev.trademaster.compat.McEditBox;
 import dev.trademaster.config.DurationParser;
 import dev.trademaster.config.TradeMasterConfig;
 import dev.trademaster.core.RerollController;
@@ -326,7 +327,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		// their originalPos guard would then silently discard an in-flight draft.
 		// A row whose own field IS under the pointer keeps editing: committing there
 		// would push a half-typed value ("2" on the way to "20") into the live config.
-		reconcileRowsNotUnderPointer(click);
+		reconcileRowsNotUnderPointer(click.x(), click.y());
 		boolean handled;
 		this.suppressFocusClear = true;
 		try {
@@ -339,33 +340,38 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 
 	/** Blur semantics for a click: every field the pointer is not on commits its draft
 	 * and loses focus; the field under the pointer is left alone. */
-	private void reconcileRowsNotUnderPointer(MouseButtonEvent click) {
+	private void reconcileRowsNotUnderPointer(double mouseX, double mouseY) {
 		for (Row row : this.children()) {
-			if (row instanceof DurationRow duration && !duration.field.isMouseOver(click.x(), click.y())) {
+			if (row instanceof DurationRow duration && !duration.field.isMouseOver(mouseX, mouseY)) {
 				duration.reconcileOnFocusLoss();
 				duration.field.setFocused(false);
 			}
-			if (row instanceof PosRow pos && !pos.field.isMouseOver(click.x(), click.y())) {
+			if (row instanceof PosRow pos && !pos.field.isMouseOver(mouseX, mouseY)) {
 				pos.reconcileOnFocusLoss();
 				pos.field.setFocused(false);
 			}
-			if (row instanceof DeltaRow delta && !delta.field.isMouseOver(click.x(), click.y())) {
+			if (row instanceof DeltaRow delta && !delta.field.isMouseOver(mouseX, mouseY)) {
 				delta.reconcileOnFocusLoss();
 				delta.field.setFocused(false);
 			}
-			if (row instanceof DirectionRow direction && !direction.field.isMouseOver(click.x(), click.y())) {
+			if (row instanceof DirectionRow direction && !direction.field.isMouseOver(mouseX, mouseY)) {
 				direction.reconcileOnFocusLoss();
 				direction.field.setFocused(false);
 			}
-			if (row instanceof CurseListRow curses && !curses.field.isMouseOver(click.x(), click.y())) {
+			if (row instanceof CurseListRow curses && !curses.field.isMouseOver(mouseX, mouseY)) {
 				curses.reconcileOnFocusLoss();
 				curses.field.setFocused(false);
 			}
-			if (row instanceof ChestRow chest && !chest.field.isMouseOver(click.x(), click.y())) {
+			if (row instanceof ChestRow chest && !chest.field.isMouseOver(mouseX, mouseY)) {
 				chest.reconcileOnFocusLoss();
 				chest.field.setFocused(false);
 			}
 		}
+	}
+
+	@Override
+	public void blurFieldsOutside(double mouseX, double mouseY) {
+		reconcileRowsNotUnderPointer(mouseX, mouseY);
 	}
 
 	@Override
@@ -691,7 +697,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.maxTicks = maxTicks;
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 80, 14, Component.literal("timeout"));
 			this.field.setMaxLength(16);
-			this.field.setValue(DurationParser.format(getter.get()));
+			McEditBox.setValue(this.field, DurationParser.format(getter.get()));
 			this.field.setResponder(text -> this.pendingApply = true);
 		}
 
@@ -749,7 +755,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.applyDraft();
 			int parsed = DurationParser.parse(this.field.getValue());
 			if (parsed < this.minTicks || parsed > this.maxTicks) {
-				this.field.setValue(DurationParser.format(this.getter.get()));
+				McEditBox.setValue(this.field, DurationParser.format(this.getter.get()));
 			}
 		}
 
@@ -816,7 +822,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			// pre-fill with the stored value (before the responder exists) so a
 			// one-component tweak does not require retyping the whole row
 			BlockPos initialPos = getter.get();
-			this.field.setValue(initialPos == null ? "" : initialPos.getX() + ", " + initialPos.getY() + ", " + initialPos.getZ());
+			McEditBox.setValue(this.field, initialPos == null ? "" : initialPos.getX() + ", " + initialPos.getY() + ", " + initialPos.getZ());
 			this.field.setResponder(text -> {
 				if (text.trim().isEmpty()) {
 					// required positions (picker-backed) must not be clearable: an empty
@@ -916,7 +922,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 					? this.slot != null && !this.clearable && pos != null
 					: parsePos(text, Minecraft.getInstance().player) == null;
 			if (invalid) {
-				this.field.setValue(pos == null ? "" : pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
+				McEditBox.setValue(this.field, pos == null ? "" : pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
 			}
 		}
 
@@ -987,7 +993,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14, Component.literal("delta"));
 			this.field.setMaxLength(40);
 			BlockPos initialDelta = getter.get();
-			this.field.setValue(initialDelta == null ? "" : initialDelta.getX() + ", " + initialDelta.getY() + ", " + initialDelta.getZ());
+			McEditBox.setValue(this.field, initialDelta == null ? "" : initialDelta.getX() + ", " + initialDelta.getY() + ", " + initialDelta.getZ());
 			this.field.setResponder(text -> {
 				if (text.trim().isEmpty()) {
 					// deferred: the empty moment while retyping must not reach the live
@@ -1074,7 +1080,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			BlockPos parsed = parsePos(text, null);
 			if (parsed == null || !inDeltaRange(parsed)) {
 				BlockPos delta = this.getter.get();
-				this.field.setValue(delta == null ? "" : delta.getX() + ", " + delta.getY() + ", " + delta.getZ());
+				McEditBox.setValue(this.field, delta == null ? "" : delta.getX() + ", " + delta.getY() + ", " + delta.getZ());
 			}
 		}
 
@@ -1120,7 +1126,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			TradeMasterConfig c = TradeMasterConfig.INSTANCE;
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14, Component.literal("direction"));
 			this.field.setMaxLength(24);
-			this.field.setValue(format(c.curseDropYaw, c.curseDropPitch));
+			McEditBox.setValue(this.field, format(c.curseDropYaw, c.curseDropPitch));
 			this.field.setResponder(text -> {
 				if (text.trim().isEmpty()) {
 					// deferred: nothing may punch a null into the live config while
@@ -1225,7 +1231,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			if (text.trim().isEmpty()) return;
 			if (parse(text) == null) {
 				TradeMasterConfig c = TradeMasterConfig.INSTANCE;
-				this.field.setValue(format(c.curseDropYaw, c.curseDropPitch));
+				McEditBox.setValue(this.field, format(c.curseDropYaw, c.curseDropPitch));
 			}
 		}
 
@@ -1271,7 +1277,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			TradeMasterConfig c = TradeMasterConfig.INSTANCE;
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14, Component.literal("curses"));
 			this.field.setMaxLength(1_000_000);
-			this.field.setValue(String.join(", ", c.customCurseEnchantments));
+			McEditBox.setValue(this.field, String.join(", ", c.customCurseEnchantments));
 			this.field.setResponder(text -> this.pendingApply = true);
 		}
 
@@ -1342,7 +1348,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			String joined = String.join(", ", c.customCurseEnchantments);
 			// only touch the field on a real change: setValue fires the responder and
 			// moves the caret, and a shorter maxLength used to truncate long lists here
-			if (!joined.equals(this.field.getValue())) this.field.setValue(joined);
+			if (!joined.equals(this.field.getValue())) McEditBox.setValue(this.field, joined);
 		}
 
 		@Override
@@ -1400,7 +1406,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.field.setMaxLength(40);
 			BlockPos initialChest = TradeMasterConfig.INSTANCE.chestPositions.get(index);
 			this.originalPos = initialChest;
-			this.field.setValue(initialChest == null ? "" : initialChest.getX() + ", " + initialChest.getY() + ", " + initialChest.getZ());
+			McEditBox.setValue(this.field, initialChest == null ? "" : initialChest.getX() + ", " + initialChest.getY() + ", " + initialChest.getZ());
 			this.field.setResponder(text -> {
 				if (this.removed || text.trim().isEmpty()) return;
 				this.pendingApply = true;
@@ -1436,7 +1442,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				}
 				if (!isChest || duplicate) {
 					BlockPos current = this.currentPos();
-					this.field.setValue(current == null ? "" :
+					McEditBox.setValue(this.field, current == null ? "" :
 							current.getX() + ", " + current.getY() + ", " + current.getZ());
 					this.pendingApply = false;
 					return;
@@ -1538,7 +1544,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.applyDraft();
 			BlockPos pos = this.currentPos();
 			if (pos != null && parsePos(this.field.getValue(), Minecraft.getInstance().player) == null) {
-				this.field.setValue(pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
+				McEditBox.setValue(this.field, pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
 			}
 		}
 
@@ -1605,9 +1611,15 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
 		if (!this.isMouseOver(event.x(), event.y())) return false;
-		for (Row entry : this.children()) {
-			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+		blurFieldsOutside(event.x(), event.y());
+		this.suppressFocusClear = true;
+		try {
+			for (Row entry : this.children()) {
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
 		}
-		return false;
 	}
 }

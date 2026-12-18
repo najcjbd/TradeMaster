@@ -16,9 +16,10 @@ import net.minecraft.world.level.block.Blocks;
  * GRINDSTONE recycler, which must open the grindstone, grind an enchanted book into a plain
  * one and take it back.
  *
- * <p>The proof is the book counts: one enchanted book, one plain book beforehand, and the run
- * is only done once the enchanted book is gone and a second plain book exists. That is a real
- * grindstone GUI (stage, grind, take, verify) rather than a bookkeeping assertion.
+ * <p>The proof is the book counts: two stacked enchanted books and one plain book
+ * beforehand, and the run is only done once both enchanted books are gone and three plain
+ * books exist. That is a real grindstone GUI (stage, split, grind, take, verify) rather than
+ * a bookkeeping assertion.
  */
 @SuppressWarnings("UnstableApiUsage")
 public class GrindstoneClientGameTest implements FabricClientGameTest {
@@ -79,7 +80,7 @@ public class GrindstoneClientGameTest implements FabricClientGameTest {
 					if (stack.is(Items.ENCHANTED_BOOK)) enchanted += stack.getCount();
 					else if (stack.is(Items.BOOK)) plain += stack.getCount();
 				}
-				return enchanted == 0 && plain >= 2;
+				return enchanted == 0 && plain >= 3;
 			}, 900);
 			if (!sawDeposit[0]) throw new AssertionError("the run never entered DEPOSIT");
 			System.out.println("[TM-GAMETEST] grindstone recycled the book ok");
@@ -111,12 +112,14 @@ public class GrindstoneClientGameTest implements FabricClientGameTest {
 		world.getServer().runCommand("setblock 1 100 1 minecraft:stone_button[face=floor]");
 		world.getServer().runCommand("setblock 1 100 3 minecraft:stone_button[face=floor]");
 		world.getServer().runCommand("tp @p 4.5 100 2.5");
-		// one plain book (the precheck needs one) and one enchanted book to grind
+		// one plain book (the precheck needs one) and a STACK of two enchanted books:
+		// QUICK_MOVE would move the whole stack into the input, where the grindstone
+		// refuses count > 1, so the recycler must split one book per cycle
 		world.getServer().runCommand("give @p minecraft:diamond_axe 1");
 		world.getServer().runCommand("give @p minecraft:emerald 64");
 		world.getServer().runCommand("give @p minecraft:book 1");
 		world.getServer().runCommand("give @p minecraft:enchanted_book["
-				+ "minecraft:stored_enchantments={\"minecraft:mending\":1}] 1");
+				+ "minecraft:stored_enchantments={\"minecraft:mending\":1}] 2");
 		world.getServer().runCommand("give @p minecraft:stone 2048");
 	}
 }

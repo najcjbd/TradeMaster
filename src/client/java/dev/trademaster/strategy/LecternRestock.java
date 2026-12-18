@@ -66,6 +66,14 @@ public final class LecternRestock {
 	/** The offhand stack the in-flight batch displaced (a copy, EMPTY when the offhand
 	 * was empty). The cursor-recovery may only deposit a stack that IS this one. */
 	private static ItemStack restockDisplaced = ItemStack.EMPTY;
+	/** Predicted restock batch step: 1 = source pickup already sent, 2 = next is the
+	 * offhand click, 3 = settling after all clicks; -1 = no predicted step sequence. */
+	private static int restockStep = -1;
+	private static int restockStepTicks = 0;
+	/** InventoryMenu slot the predicted batch takes the lectern from. */
+	private static int restockSourceMenuSlot = -1;
+	private static final int RESTOCK_STEP_GAP = 3;
+	private static final int RESTOCK_SETTLE_TICKS = 5;
 
 	/** Whether a raw batch is still waiting for its server broadcast: the callers must
 	 * keep calling {@link #restock} then, even when the offhand already holds the work
@@ -137,6 +145,9 @@ public final class LecternRestock {
 			restockFromSlot = -1;
 			restockDisplaced = ItemStack.EMPTY;
 		}
+		restockStep = -1;
+		restockSourceMenuSlot = -1;
+		restockStepTicks = 0;
 		restockCarriedWaitTicks = 0;
 		equipCarriedWaitTicks = 0;
 	}
@@ -187,7 +198,8 @@ public final class LecternRestock {
 		// batch can leave the displaced item on the cursor while the lectern already
 		// sits in the offhand, and returning early would carry that cursor into the
 		// placement path (a later menu open would drop it)
-		if (offhandHasWorkItem(player) && player.containerMenu.getCarried().isEmpty()) {
+		if (restockInFlightTicks < 0 && offhandHasWorkItem(player)
+				&& player.containerMenu.getCarried().isEmpty()) {
 			// the batch landed: retire the in-flight state HERE, or the stale slot would
 			// make the NEXT restock wait out the whole bound before sending anything
 			restockInFlightTicks = -1;
@@ -205,6 +217,7 @@ public final class LecternRestock {
 		// a batch is in flight: wait until its effect is visible (the server broadcast),
 		// bounded so a REJECTED batch is retried instead of stalling forever
 		if (restockInFlightTicks >= 0) {
+			if (restockStep >= 0) return driveRestockStep(player, work);
 			// A state-id race can apply only PART of the raw batch: the pickup landed but
 			// the deposit into the offhand (or the displaced item's return to its source
 			// slot) was rejected, leaving a stack on the cursor. Resolve it BEFORE the
@@ -216,9 +229,7 @@ public final class LecternRestock {
 				if (++restockRecoverTicks > RESTOCK_RECOVER_MAX_TICKS) {
 					// bounded: stop without closing anything or dropping the stack
 					restockRecoverTicks = 0;
-					restockInFlightTicks = -1;
-					restockFromSlot = -1;
-					restockDisplaced = ItemStack.EMPTY;
+					clearRestockInFlight();
 					return false;
 				}
 				// one raw click every few ticks, always with the freshest state id
@@ -231,9 +242,7 @@ public final class LecternRestock {
 					|| (restockFromSlot >= 0
 							&& player.getInventory().getItem(restockFromSlot).getItem() != work);
 			if (!landed && ++restockInFlightTicks < RESTOCK_INFLIGHT_MAX_TICKS) return true;
-			restockInFlightTicks = -1;
-			restockFromSlot = -1;
-			restockDisplaced = ItemStack.EMPTY;
+			clearRestockInFlight();
 			// a batch that LANDED has put the lectern in the offhand: return now instead
 			// of scanning the inventory again and swapping a second work stack in circles
 			if (offhandHasWorkItem(player)) return true;
@@ -255,29 +264,15 @@ public final class LecternRestock {
 				boolean itemInOffhand = !player.getOffhandItem().isEmpty();
 				var container = player.containerMenu;
 
-				ContainerInput pickupInput = ContainerInput.PICKUP;
-				Int2ObjectMap<HashedStack> emptyChangedSlots = new Int2ObjectOpenHashMap<>();
-				HashedStack emptyCarried = HashedStack.EMPTY;
-				// the server increments the state id after each accepted click; predict
-				// it for the follow-up packets or each mismatch forces a full resync
-				int stateId = container.getStateId();
-
-				player.connection.send(new ServerboundContainerClickPacket(
-						container.containerId, stateId, (short) i, (byte) 0,
-						pickupInput, emptyChangedSlots, emptyCarried));
-				player.connection.send(new ServerboundContainerClickPacket(
-						container.containerId, stateId + 1, (short) 45, (byte) 0,
-						pickupInput, emptyChangedSlots, emptyCarried));
-				if (itemInOffhand) {
-					player.connection.send(new ServerboundContainerClickPacket(
-							container.containerId, stateId + 2, (short) i, (byte) 0,
-							pickupInput, emptyChangedSlots, emptyCarried));
-				}
-				// snapshot what click 2 will push onto the cursor: the recovery may only
-				// put THAT stack back into the source slot, never an unrelated item the
-				// player happened to put there meanwhile
+				// predicted clicks (one per step, spaced out) so the cursor/slot packets
+				// carry the real predicted state: raw EMPTY-carried packets leave a ghost
+				// cursor on 1.21.4+ where cursor updates don't bump the menu state id
 				restockDisplaced = itemInOffhand ? player.getOffhandItem().copy() : ItemStack.EMPTY;
+				restockSourceMenuSlot = i;
+				restockStepTicks = 0;
 				markRestockInFlight(i >= 36 ? i - 36 : i);
+				restockStep = 1;
+				clickPickup(player, i);
 				return true;
 			}
 		} else {
@@ -310,11 +305,75 @@ public final class LecternRestock {
 		return false;
 	}
 
+	private static void clickPickup(LocalPlayer player, int menuSlot) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.gameMode == null) return;
+		mc.gameMode.handleContainerInput(player.containerMenu.containerId, menuSlot, 0,
+				ContainerInput.PICKUP, player);
+	}
+
+	private static void clearRestockInFlight() {
+		restockInFlightTicks = -1;
+		restockFromSlot = -1;
+		restockDisplaced = ItemStack.EMPTY;
+		restockStep = -1;
+		restockSourceMenuSlot = -1;
+		restockStepTicks = 0;
+		restockRecoverTicks = 0;
+	}
+
+	/** Advances a predicted restock batch after its spacing/settling wait; keeps the
+	 * client and server cursor in sync because every click is predicted and sent with
+	 * the real changed-slot/carried data. */
+	private static boolean driveRestockStep(LocalPlayer player, Item work) {
+		restockStepTicks++;
+		if (restockStep == 1) {
+			if (restockStepTicks < RESTOCK_STEP_GAP) return true;
+			if (player.containerMenu != player.inventoryMenu
+					|| player.containerMenu.getCarried().getItem() != work
+					|| player.getInventory().getItem(restockFromSlot).getItem() == work) {
+				restockStep = -1;
+				return true;
+			}
+			clickPickup(player, 45);
+			restockStep = restockDisplaced.isEmpty() ? 3 : 2;
+			restockStepTicks = 0;
+			return true;
+		}
+		if (restockStep == 2) {
+			if (restockStepTicks < RESTOCK_STEP_GAP) return true;
+			ItemStack carried = player.containerMenu.getCarried();
+			if (player.containerMenu != player.inventoryMenu
+					|| player.getOffhandItem().getItem() != work
+					|| restockDisplaced.isEmpty()
+					|| !ItemStack.isSameItemSameComponents(carried, restockDisplaced)
+					|| carried.getCount() != restockDisplaced.getCount()) {
+				restockStep = -1;
+				return true;
+			}
+			clickPickup(player, restockSourceMenuSlot);
+			restockStep = 3;
+			restockStepTicks = 0;
+			return true;
+		}
+		if (restockStep == 3 && restockStepTicks >= RESTOCK_SETTLE_TICKS) {
+			if (player.containerMenu == player.inventoryMenu
+					&& offhandHasWorkItem(player)
+					&& player.containerMenu.getCarried().isEmpty()
+					&& (restockFromSlot < 0
+							|| player.getInventory().getItem(restockFromSlot).getItem() != work)) {
+				clearRestockInFlight();
+			} else {
+				restockStep = -1;
+			}
+		}
+		return true;
+	}
+
 	/**
 	 * Returns a stack a partially-applied restock batch left on the cursor: the work
 	 * item goes into the offhand, the item the batch displaced goes back to the source
-	 * slot it came from. Raw click (no client prediction), so the caller retries it
-	 * with a fresh state id until the server broadcast is observed.
+	 * slot it came from. Predicted click, retried by the caller until the state clears.
 	 */
 	private static void depositCarriedAfterBatch(LocalPlayer player, Item work) {
 		var container = player.containerMenu;
@@ -335,10 +394,7 @@ public final class LecternRestock {
 			// not a state this batch can explain: leave the stack with the player
 			return;
 		}
-		Int2ObjectMap<HashedStack> changed = new Int2ObjectOpenHashMap<>();
-		player.connection.send(new ServerboundContainerClickPacket(
-				container.containerId, container.getStateId(), (short) target, (byte) 0,
-				ContainerInput.PICKUP, changed, HashedStack.EMPTY));
+		clickPickup(player, target);
 	}
 
 	public enum ToolState { READY, WORKING, NONE }

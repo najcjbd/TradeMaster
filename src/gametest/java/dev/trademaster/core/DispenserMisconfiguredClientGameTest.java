@@ -14,14 +14,13 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Cross-feature: a dispenser position that holds something OTHER than a dispenser must end the
- * run with a message instead of waiting for a minecart for ever.
+ * Cross-feature: a dispenser position that holds something OTHER than a dispenser must
+ * degrade to the direct summon-button fallback instead of hanging on the minecart gate.
  *
  * <p>The gate is reached from SUMMON, so this needs a run that actually gets there: a villager
  * inside the staging region but away from the ray's detection point makes AWAIT_VILLAGER
- * dispatch it, which is the only path into SUMMON. Every dispenser result except "there is a
- * cart" keeps the summon blocked, so the observable difference is that the run STOPS here
- * rather than hanging with the summon gate still waiting.
+ * dispatch it, which is the only path into SUMMON. The misconfigured coordinate is reported
+ * and the run leaves SUMMON (pressing the button directly) while staying alive.
  */
 @SuppressWarnings("UnstableApiUsage")
 public class DispenserMisconfiguredClientGameTest implements FabricClientGameTest {
@@ -69,21 +68,24 @@ public class DispenserMisconfiguredClientGameTest implements FabricClientGameTes
 			});
 
 			boolean sawSummon = false;
+			boolean leftSummon = false;
 			boolean stopped = false;
-			for (int i = 0; i < 300 && !stopped; i++) {
+			for (int i = 0; i < 300 && !leftSummon && !stopped; i++) {
 				context.waitTick();
-				if (context.computeOnClient((Minecraft mc) ->
-						RerollController.currentPhase() == Phase.SUMMON)) {
+				Phase phase = context.computeOnClient((Minecraft mc) -> RerollController.currentPhase());
+				if (phase == Phase.SUMMON) {
 					sawSummon = true;
+				} else if (sawSummon) {
+					leftSummon = true;
 				}
 				stopped = context.computeOnClient((Minecraft mc) -> !RerollController.isRunning());
 			}
 			if (!sawSummon) throw new AssertionError("the run never reached SUMMON");
-			if (!stopped) {
-				throw new AssertionError("a non-dispenser position must stop the run, not hang: phase="
-						+ context.computeOnClient(mc -> RerollController.currentPhase()));
+			if (stopped) throw new AssertionError("a non-dispenser position should fall back to the direct button, not stop the run");
+			if (!leftSummon) {
+				throw new AssertionError("the misconfigured dispenser hung the run in SUMMON");
 			}
-			System.out.println("[TM-GAMETEST] misconfigured dispenser stopped the run ok");
+			System.out.println("[TM-GAMETEST] misconfigured dispenser fell back to direct summon ok");
 
 			} finally {
 			context.runOnClient((Minecraft mc) -> {

@@ -224,9 +224,25 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 	@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
 		if (!this.isMouseOver(event.x(), event.y())) return false;
-		for (EnchantmentEntry entry : this.children()) {
-			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+		blurFieldsOutside(event.x(), event.y());
+		this.suppressFocusClear = true;
+		try {
+			for (EnchantmentEntry entry : this.children()) {
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
 		}
-		return false;
+	}
+
+	@Override
+	public void blurFieldsOutside(double mouseX, double mouseY) {
+		for (EnchantmentEntry e : this.children()) {
+			e.clearDeferCommit();
+			if (!e.maxPriceField.isMouseOver(mouseX, mouseY) && !e.levelField.isMouseOver(mouseX, mouseY)) {
+				e.blurForClick();
+			}
+		}
 	}
 }

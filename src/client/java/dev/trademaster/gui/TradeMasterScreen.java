@@ -90,10 +90,13 @@ public class TradeMasterScreen extends Screen {
 		addTabButton(x + (tabWidth + 2) * 4, Tab.OFFERS, "trademaster.tab.offers", tabWidth);
 		addTabButton(x + (tabWidth + 2) * 5, Tab.VILLAGERS, "trademaster.tab.villagers", tabWidth);
 
-		// the row must fit too: scale ALL THREE buttons on narrow screens, and again
-		// with NO floor — a 34px floor still overflowed below ~112px logical width
-		int saveWidth = Math.max(1, Math.min(140, this.width - 152));
-		int actionWidth = Math.max(1, Math.min(70, (this.width - saveWidth - 10) / 2));
+		// the row must fit too: split the width proportionally (2:1:1) instead of
+		// shrinking ONLY Save to 1px on very narrow screens, while keeping the wide
+		// 140 + 70 + 70 layout and the two fixed gaps (6px and 2px)
+		int totalWidth = Math.max(12, Math.min(288, Math.max(1, this.width - 4)));
+		int contentWidth = totalWidth - 8;
+		int actionWidth = Math.max(1, contentWidth / 4);
+		int saveWidth = Math.max(1, contentWidth - actionWidth * 2);
 		int buttonsWidth = saveWidth + 6 + actionWidth + 2 + actionWidth;
 		int left = Math.max(2, Math.min(this.width / 2 - buttonsWidth / 2, this.width - buttonsWidth - 2));
 
@@ -305,6 +308,7 @@ public class TradeMasterScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
 		if (click.button() != 0) return super.mouseClicked(click, doubled);
+		blurActiveListFields(click.x(), click.y());
 		if (this.enchantmentsList != null) {
 			EnchantmentEntry hit = this.enchantmentsList.entryAt(click.x(), click.y());
 			for (var entry : this.enchantmentsList.children()) {
@@ -343,7 +347,12 @@ public class TradeMasterScreen extends Screen {
 	}
 
 	private boolean activateCurrentList(MouseButtonEvent click, boolean doubled) {
-		ClickableList list = switch (this.tab) {
+		ClickableList list = activeList();
+		return list != null && list.activateAt(click, doubled);
+	}
+
+	private ClickableList activeList() {
+		return switch (this.tab) {
 			case ENCHANTMENTS -> this.enchantmentsList;
 			case SETTINGS -> this.settingsList;
 			case KEYBINDS -> this.keybindsList;
@@ -351,7 +360,13 @@ public class TradeMasterScreen extends Screen {
 			case OFFERS -> this.offersList;
 			case VILLAGERS -> this.villagersList;
 		};
-		return list != null && list.activateAt(click, doubled);
+	}
+
+	/** Deliberate primary click anywhere on the screen (tabs, buttons, background): commit
+	 * and blur the active tab's edit fields before another child can consume the click. */
+	private void blurActiveListFields(double mouseX, double mouseY) {
+		ClickableList list = activeList();
+		if (list != null) list.blurFieldsOutside(mouseX, mouseY);
 	}
 
 	@Override

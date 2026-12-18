@@ -80,6 +80,9 @@ public final class RerollController {
 	 * unreachable): from now on press the summon button directly, and retry it at an
 	 * interval while a villager remains in the staging area. */
 	private static boolean dispenserUnverified = false;
+	/** The dispenser position the gate state above was computed for: changing the
+	 * configured position (outside a run, or in tests) starts a fresh verification. */
+	private static @Nullable BlockPos dispenserGatePos = null;
 	private static final int FALLBACK_SUMMON_RETRY_TICKS = 40;
 	/** Ticks left before re-checking a dispenser whose minecart is missing. */
 	private static int dispenserWaitTicks = 0;
@@ -494,6 +497,7 @@ public final class RerollController {
 		dev.trademaster.exec.DispenserCheck.resetLateOpenMemory();
 		dispenserCheck = null;
 		dispenserUnverified = false;
+		dispenserGatePos = null;
 		dispenserWaitTicks = 0;
 		dispenserUnsetWarned = false;
 		dispenserOutOfReachWarned = false;
@@ -570,6 +574,7 @@ public final class RerollController {
 	// ---- main tick -------------------------------------------------------------
 
 	public static void tick(Minecraft client) {
+		dev.trademaster.exec.OffhandStageUndo.tick(client);
 		if (phase == Phase.IDLE) return;
 		SmoothRotation.renderTick();
 
@@ -1075,11 +1080,26 @@ public final class RerollController {
 	static boolean dispenserReady() {
 		// a real run uses the start-of-run snapshot (mid-run edits apply next run);
 		// direct calls outside a run (e.g. the gate's game test) use the live config
+		var pos = session != null ? snapDispenserPos : TradeMasterConfig.INSTANCE.dispenserPos;
+		// a changed position must clear the previous fallback/verification state: once a
+		// bad or unreachable coordinate degraded the gate, pointing it at a real dispenser
+		// (or clearing/re-setting it) has to run the check again instead of inheriting
+		// "unverified" forever
+		if (dispenserGatePos == null ? pos != null : !dispenserGatePos.equals(pos)) {
+			releaseCheck();
+			dispenserGatePos = pos == null ? null : pos.immutable();
+			dispenserUnverified = false;
+			dispenserWaitTicks = 0;
+			dispenserNoCartChecks = 0;
+			dispenserNoCartWarned = false;
+			dispenserFailedAttempts = 0;
+			dispenserUnsetWarned = false;
+			dispenserOutOfReachWarned = false;
+		}
 		if (dispenserUnverified) {
 			releaseCheck();
 			return true;
 		}
-		var pos = session != null ? snapDispenserPos : TradeMasterConfig.INSTANCE.dispenserPos;
 		if (pos == null) {
 			// the gate is off: drop any in-flight check (its open container would swallow the
 			// button press) and the pending wait, so neither lingers into a later check
@@ -3573,6 +3593,7 @@ public final class RerollController {
 		snapCurseDropYaw = null;
 		snapCurseDropPitch = null;
 		snapDispenserPos = null;
+		dispenserGatePos = null;
 		sessionDimension = null;
 		regionFallbackPending = false;
 		// a stopped pipeline sends no more interacts: the residual suppression

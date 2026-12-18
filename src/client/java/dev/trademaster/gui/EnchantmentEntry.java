@@ -1,5 +1,6 @@
 package dev.trademaster.gui;
 
+import dev.trademaster.compat.McEditBox;
 import dev.trademaster.config.EnchantmentTarget;
 import dev.trademaster.config.TradeMasterConfig;
 import dev.trademaster.exec.EnchantmentNamer;
@@ -63,7 +64,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 
 		this.maxPriceField = new EditBox(Minecraft.getInstance().font, 0, 0, 24, 14, Component.literal("price"));
 		this.maxPriceField.setMaxLength(2);
-		this.maxPriceField.setValue(String.valueOf(maxPrice));
+		McEditBox.setValue(this.maxPriceField, String.valueOf(maxPrice));
 		// keystrokes only mark the field dirty; commit happens once on focus
 		// loss in extractContent, instead of saving the config per keystroke
 		this.maxPriceField.setResponder(text -> this.priceDirty = true);
@@ -72,7 +73,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 		// 2 chars: stored levels >= 10 (datapack/mod enchantments) must display
 		// fully, or the focus-loss reconciliation loops with a save every frame
 		this.levelField.setMaxLength(2);
-		this.levelField.setValue(String.valueOf(level));
+		McEditBox.setValue(this.levelField, String.valueOf(level));
 		this.levelField.setResponder(text -> this.levelDirty = true);
 	}
 
@@ -125,7 +126,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 			int floor = Math.min(64, TradeMasterConfig.INSTANCE.minimumEditablePrice(this.id, target.level()));
 			if (target.maxPrice() < floor) {
 				target = target.withMaxPrice(floor);
-				this.maxPriceField.setValue(String.valueOf(floor));
+				McEditBox.setValue(this.maxPriceField, String.valueOf(floor));
 			}
 		}
 		if (!enabled) {
@@ -143,8 +144,8 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 		if (this.enchantment == null) return; // registry unavailable: reset would store level 1
 		TradeMasterConfig.INSTANCE.enchantments.put(this.id,
 				new EnchantmentTarget(this.id, false, editableMaxLevel(), 64));
-		this.maxPriceField.setValue("64");
-		this.levelField.setValue(String.valueOf(editableMaxLevel()));
+		McEditBox.setValue(this.maxPriceField, "64");
+		McEditBox.setValue(this.levelField, String.valueOf(editableMaxLevel()));
 		TradeMasterConfig.INSTANCE.save();
 	}
 
@@ -277,7 +278,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 		if (!this.levelField.isFocused() && !this.deferCommit) {
 			if (this.levelDirty) target = commitLevel(target);
 			if (!this.levelField.getValue().equals(String.valueOf(target.level()))) {
-				this.levelField.setValue(String.valueOf(target.level()));
+				McEditBox.setValue(this.levelField, String.valueOf(target.level()));
 			}
 			this.levelDirty = false;
 		}
@@ -286,7 +287,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 			// would make the field reset to the pre-clamp value for one frame
 			if (this.priceDirty) target = commitPrice(target);
 			if (!this.maxPriceField.getValue().equals(String.valueOf(target.maxPrice()))) {
-				this.maxPriceField.setValue(String.valueOf(target.maxPrice()));
+				McEditBox.setValue(this.maxPriceField, String.valueOf(target.maxPrice()));
 			}
 			this.priceDirty = false;
 		}
@@ -436,7 +437,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 			}
 			int price = Mth.clamp((int) (base + verticalAmount), Math.min(minEditablePrice(target.level()), 64), 64);
 			TradeMasterConfig.INSTANCE.enchantments.put(this.id, target.withMaxPrice(price));
-			this.maxPriceField.setValue(String.valueOf(price));
+			McEditBox.setValue(this.maxPriceField, String.valueOf(price));
 			// the wheel wrote the value itself: the draft is settled, not pending
 			this.priceDirty = false;
 			this.deferCommit = false;
@@ -455,10 +456,10 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 			int level = Mth.clamp((int) (baseLevel + verticalAmount), 1, editableMaxLevel());
 			int price = Math.min(64, Math.max(target.maxPrice(), minEditablePrice(level)));
 			TradeMasterConfig.INSTANCE.enchantments.put(this.id, target.withLevel(level).withMaxPrice(price));
-			this.levelField.setValue(String.valueOf(level));
+			McEditBox.setValue(this.levelField, String.valueOf(level));
 			// never clobber partial input: the price field may be focused mid-typing
 			if (price != target.maxPrice() && !this.maxPriceField.isFocused()) {
-				this.maxPriceField.setValue(String.valueOf(price));
+				McEditBox.setValue(this.maxPriceField, String.valueOf(price));
 				this.priceDirty = false;
 			}
 			this.levelDirty = false;

@@ -1,5 +1,6 @@
 package dev.trademaster.gui;
 
+import dev.trademaster.compat.McEditBox;
 import dev.trademaster.config.EnchantmentTarget;
 import dev.trademaster.config.GoodSpec;
 import dev.trademaster.config.TradeMasterConfig;
@@ -250,7 +251,7 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 			this.translationKey = "enchantment." + id.getNamespace() + "." + id.getPath();
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14, Component.literal("alias"));
 			this.field.setMaxLength(1_000_000);
-			this.field.setValue(TradeMasterConfig.INSTANCE.customEnchantNames.getOrDefault(id, ""));
+			McEditBox.setValue(this.field, TradeMasterConfig.INSTANCE.customEnchantNames.getOrDefault(id, ""));
 			this.field.setResponder(text -> {
 				this.conflictKey = null;
 				if (text.trim().isEmpty()) {
@@ -270,7 +271,7 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 				this.dirty = false;
 				// setValue fires the responder, which would set pendingClear again:
 				// clear the flag AFTER the text so the row does not stay "pending"
-				this.field.setValue("");
+				McEditBox.setValue(this.field, "");
 				this.pendingClear = false;
 				boolean removed = config.customEnchantNames.remove(this.id) != null;
 				if (removed) config.save();
@@ -301,7 +302,7 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 			this.conflictKey = null;
 			// setValue always fires the responder (which would set dirty again): re-sync
 			// the text first and clear the flag last
-			if (!this.field.getValue().equals(value)) this.field.setValue(value);
+			if (!this.field.getValue().equals(value)) McEditBox.setValue(this.field, value);
 			this.dirty = false;
 			return changed;
 		}
@@ -458,9 +459,25 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 	@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
 		if (!this.isMouseOver(event.x(), event.y())) return false;
-		for (AliasRow entry : this.children()) {
-			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+		blurFieldsOutside(event.x(), event.y());
+		this.suppressFocusClear = true;
+		try {
+			for (AliasRow entry : this.children()) {
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
 		}
-		return false;
+	}
+
+	@Override
+	public void blurFieldsOutside(double mouseX, double mouseY) {
+		for (AliasRow row : this.children()) {
+			if (!row.field.isMouseOver(mouseX, mouseY)) {
+				row.field.setFocused(false);
+				row.applyDraft();
+			}
+		}
 	}
 }

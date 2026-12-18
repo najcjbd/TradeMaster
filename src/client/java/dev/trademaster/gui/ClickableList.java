@@ -7,4 +7,7 @@ import net.minecraft.client.input.MouseButtonEvent;
  * (Android touch launchers synthesize press events that can miss the list). */
 public interface ClickableList {
 	boolean activateAt(MouseButtonEvent event, boolean doubled);
+
+	/** Blur/commit focused edit fields the pointer is not on (deliberate-click semantics). */
+	default void blurFieldsOutside(double mouseX, double mouseY) {}
 }
