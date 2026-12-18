@@ -164,8 +164,12 @@ public final class LecternRestock {
 	 * block update.
 	 */
 	public static void placeLectern(Minecraft mc, LocalPlayer player, BlockPos lecternPos) {
+		// the hit point must lie on the top face of the support block (the block below);
+		// connecting the target block's own centre is 0.5 above the face and right at
+		// the server's "location too far from hit block" boundary
 		BlockHitResult hit = new BlockHitResult(
-				Vec3.atCenterOf(lecternPos), Direction.UP, lecternPos.below(), false);
+				new Vec3(lecternPos.getX() + 0.5, lecternPos.getY(), lecternPos.getZ() + 0.5),
+				Direction.UP, lecternPos.below(), false);
 		// the prediction-sequence overload exists from 1.19; before that the packet is the
 		// plain (hand, hit) form.
 		//? if >=1.19 {

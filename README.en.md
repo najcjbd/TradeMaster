@@ -299,7 +299,7 @@ The **Villagers** tab turns the whole rig from "lectern + librarian" into any **
 | `placeDelay` / `interactDelay` | 3 / 2 | Delay between placement and interaction (ticks) — **only while `slowMode` is on** |
 | `tpToVillager` | off | Teleports to the villager before interacting (**can be detected by anti-cheat**) |
 | `tpToItem` | off | Teleports to the lectern drops after breaking (**same risk**) |
-| `safeTp` | on | Safe teleport: client and server step together (<=0.25 blocks/tick) to avoid single-packet `moved wrongly`; off uses the old fast raw teleport |
+| `safeTp` | on | Safe teleport: client and server step together (<=0.2 blocks/tick, straight path with detours when blocked) to avoid single-packet `moved wrongly`; off uses the old fast raw teleport |
 
 ## Settings reference
 
