@@ -1,6 +1,5 @@
 package dev.trademaster.anticheat;
 
-import dev.trademaster.compat.McPackets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -88,11 +87,11 @@ public final class SafeTeleport {
 		return true;
 	}
 
-	/** Unsafe single-packet teleport (safeTp off): snaps client and server to the same
-	 * standable spot and only sends when the straight line is clear, because the server
-	 * sweeps the player's bounding box along a raw move packet and rubber-bands a jump
-	 * that crosses blocks ("moved wrongly"). */
-	public static boolean instant(Vec3 target, MovementGuard guard) {
+	/** Unsafe single-packet teleport (safeTp off): one jump step sent through the
+	 * vanilla position packet (so the client/server stay in sync and no duplicate
+	 * packet is emitted), snapped to a standable spot and validated before sending;
+	 * false when the straight line is blocked or no stand position exists. */
+	public static boolean startInstant(Vec3 target, MovementGuard guard, @Nullable Runnable after) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null || mc.level == null || mc.getConnection() == null || active != null) {
@@ -104,7 +103,10 @@ public final class SafeTeleport {
 			return false;
 		}
 		Vec3 from = player.position();
-		if (from.distanceTo(to) < 0.01) return true;
+		if (from.distanceTo(to) < 0.01) {
+			if (after != null) after.run();
+			return true;
+		}
 		List<Vec3> path = new ArrayList<>();
 		path.add(from);
 		addSegment(path, from, to);
@@ -112,14 +114,7 @@ public final class SafeTeleport {
 			dev.trademaster.core.RerollController.debug("raw-tp: blocked " + from + " -> " + to);
 			return false;
 		}
-		player.setPos(to.x, to.y, to.z);
-		player.setDeltaMovement(Vec3.ZERO);
-		player.fallDistance = 0.0f;
-		player.setOnGround(false);
-		guard.permitTp(to);
-		// onGround=false while the client lands on the next tick: the server then sees a
-		// real landing instead of an "onGround" claim over air
-		McPackets.sendMovePlayerPos(mc.getConnection(), to.x, to.y, to.z, false, false);
+		active = new SafeTeleport(player, guard, path, after);
 		dev.trademaster.core.RerollController.debug("raw-tp: " + from + " -> " + to);
 		return true;
 	}
@@ -140,7 +135,6 @@ public final class SafeTeleport {
 		player.fallDistance = 0.0f;
 		player.setOnGround(false);
 		guard.permitTp(to);
-		McPackets.sendMovePlayerPos(mc.getConnection(), to.x, to.y, to.z, false, false);
 		return true;
 	}
 
