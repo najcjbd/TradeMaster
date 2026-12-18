@@ -54,7 +54,11 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 		this.suppressFocusClear = true;
 		try {
 			for (Row entry : this.children()) {
-				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) {
+					this.setFocused(entry);
+					this.setDragging(true);
+					return true;
+				}
 			}
 			return false;
 		} finally {
@@ -69,7 +73,11 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 		this.suppressFocusClear = true;
 		try {
 			for (Row entry : this.children()) {
-				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) {
+					this.setFocused(entry);
+					this.setDragging(true);
+					return true;
+				}
 			}
 			return false;
 		} finally {
@@ -172,6 +180,12 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 		super(client, width, height, top, itemHeight);
 		//?} else {
 		/*super(client, width, height, top, top + height, itemHeight);*/
+		//?}
+		// the base list paints its own top/bottom strips AFTER earlier screen children
+		// with depthFunc ALWAYS on old versions, hiding the tab row/header drawn above
+		// it; our rows draw their own backgrounds
+		//? if <1.21 {
+		/*this.setRenderTopAndBottom(false);*/
 		//?}
 		this.addEntry(new IdRow("trademaster.column.workBlock", TradeMasterConfig.INSTANCE.workBlockId,
 				ID_MAX_LENGTH, "trademaster.villagers.unknown_block", VillagersListWidget::workBlockError,
@@ -542,7 +556,7 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 			this.x = left;
 			this.y = top;
 			this.entryWidth = width;
-			this.entryHeight = height;
+			this.entryHeight = height + 4;
 			drawRow(new McGraphics(context), mouseX, mouseY, hovered, deltaTicks);
 		}
 		//?} else {
@@ -551,7 +565,7 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 			this.x = left;
 			this.y = top;
 			this.entryWidth = width;
-			this.entryHeight = height;
+			this.entryHeight = height + 4;
 			drawRow(new McGraphics(context), mouseX, mouseY, hovered, deltaTicks);
 				}*/
 		//?}

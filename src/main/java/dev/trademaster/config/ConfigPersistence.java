@@ -312,20 +312,29 @@ public final class ConfigPersistence {
 		naming.add("nameHistory", nameHistory);
 		root.add("naming", naming);
 
-		if (c.pendingUnprovenMatches.isEmpty()) {
-			root.remove("pendingUnproven");
-		} else {
+		java.util.List<JsonObject> pendingEntries = new ArrayList<>();
+		for (TradeMasterConfig.PendingUnproven entry : c.pendingUnproven) {
+			if (entry == null || entry.targets.isEmpty()) continue;
 			JsonObject pending = new JsonObject();
-			if (c.pendingUnprovenWorld != null) pending.addProperty("world", c.pendingUnprovenWorld);
-			if (c.pendingUnprovenDimension != null) {
-				pending.addProperty("dimension", c.pendingUnprovenDimension.toString());
-			}
+			if (entry.world != null) pending.addProperty("world", entry.world);
+			if (entry.dimension != null) pending.addProperty("dimension", entry.dimension.toString());
 			JsonArray targets = new JsonArray();
-			for (ResourceLocation id : c.pendingUnprovenMatches) {
+			for (ResourceLocation id : entry.targets) {
 				if (id != null) targets.add(id.toString());
 			}
 			pending.add("targets", targets);
-			root.add("pendingUnproven", pending);
+			pendingEntries.add(pending);
+		}
+		if (pendingEntries.isEmpty()) {
+			root.remove("pendingUnproven");
+		} else if (pendingEntries.size() == 1) {
+			root.add("pendingUnproven", pendingEntries.get(0));
+		} else {
+			JsonObject wrapper = new JsonObject();
+			JsonArray entries = new JsonArray();
+			for (JsonObject entry : pendingEntries) entries.add(entry);
+			wrapper.add("entries", entries);
+			root.add("pendingUnproven", wrapper);
 		}
 
 		JsonObject positions = sectionForWrite(root, "positions");
@@ -431,6 +440,27 @@ public final class ConfigPersistence {
 
 	/** Reads {@code root} into the model (see {@link #load}). Package-private so a test can
 	 * round-trip the model through JSON without a FabricLoader config dir. */
+	private static void readPendingUnproven(TradeMasterConfig c, JsonObject pending) {
+		String world = pending.has("world") && pending.get("world").isJsonPrimitive()
+				? pending.get("world").getAsString().trim() : null;
+		String dimension = pending.has("dimension") && pending.get("dimension").isJsonPrimitive()
+				? pending.get("dimension").getAsString() : null;
+		java.util.LinkedHashSet<ResourceLocation> targets = new java.util.LinkedHashSet<>();
+		JsonElement targetArray = pending.get("targets");
+		if (targetArray != null && targetArray.isJsonArray()) {
+			for (JsonElement target : targetArray.getAsJsonArray()) {
+				if (!target.isJsonPrimitive()) continue;
+				ResourceLocation id = TradeMasterConfig.parseId(target.getAsString());
+				if (id != null) targets.add(id);
+			}
+		}
+		if (targets.isEmpty()) return;
+		TradeMasterConfig.PendingUnproven entry = c.pendingUnprovenEntry(
+				world == null || world.isEmpty() ? null : world,
+				dimension == null ? null : TradeMasterConfig.parseId(dimension));
+		entry.targets.addAll(targets);
+	}
+
 	static void readInto(TradeMasterConfig c, JsonObject root) {
 		int fileVersion = readInt(root, "configVersion", 1);
 		JsonObject mechanism = sectionOrRoot(root, "mechanism");
@@ -522,24 +552,20 @@ public final class ConfigPersistence {
 			}
 		}
 
+		c.pendingUnproven.clear();
 		JsonElement pendingElement = root.get("pendingUnproven");
 		if (pendingElement != null && pendingElement.isJsonObject()) {
 			JsonObject pending = pendingElement.getAsJsonObject();
-			c.pendingUnprovenMatches.clear();
-			JsonElement targets = pending.get("targets");
-			if (targets != null && targets.isJsonArray()) {
-				for (JsonElement target : targets.getAsJsonArray()) {
-					if (!target.isJsonPrimitive()) continue;
-					ResourceLocation id = TradeMasterConfig.parseId(target.getAsString());
-					if (id != null) c.pendingUnprovenMatches.add(id);
+			JsonElement entries = pending.get("entries");
+			if (entries != null && entries.isJsonArray()) {
+				for (JsonElement entry : entries.getAsJsonArray()) {
+					if (entry != null && entry.isJsonObject()) {
+						readPendingUnproven(c, entry.getAsJsonObject());
+					}
 				}
+			} else {
+				readPendingUnproven(c, pending);
 			}
-			String world = pending.has("world") && pending.get("world").isJsonPrimitive()
-					? pending.get("world").getAsString().trim() : null;
-			c.pendingUnprovenWorld = world == null || world.isEmpty() ? null : world;
-			String dimension = pending.has("dimension") && pending.get("dimension").isJsonPrimitive()
-					? pending.get("dimension").getAsString() : null;
-			c.pendingUnprovenDimension = dimension == null ? null : TradeMasterConfig.parseId(dimension);
 		}
 
 		JsonObject positions = sectionOrRoot(root, "positions");

@@ -59,6 +59,11 @@ public class ChestDepositor implements BookDisposal {
 	private int noProgressTicks = 0;
 	private boolean switchedSlot = false;
 	private boolean offhandSwapped = false;
+	/** True once the raw staging swap is observed landing in the staged hotbar slot.
+	 * The offhand slot is not part of an open container menu, so it does not sync
+	 * while the chest is open; treating its stale client value as truth made every
+	 * offhand book wait out the whole swap timeout. */
+	private boolean offhandStageLanded = false;
 	/** Hotbar slot an offhand staging swap sent the book into, or -1. The swap also
 	 * displaces that slot's item into the offhand, so it is undone once the book is
 	 * gone — otherwise the item stays in the offhand after the deposit ends. Survives
@@ -294,8 +299,9 @@ public class ChestDepositor implements BookDisposal {
 					// wait and let EVALUATE see the stale offhand book on a laggy
 					// dedicated server. A rejected swap times out into the retry
 					// decision below
-					if (!disposable(player.getOffhandItem())) {
+					if (this.offhandSwapLanded(player)) {
 						this.swapWaitTicks = -1;
+						this.offhandStageLanded = true;
 					} else if (++this.swapWaitTicks > 60) {
 						// a raw swap has no prediction; wait 3s so a delayed sync of a
 						// LANDED swap can arrive before a resend reverses it (a resend
@@ -345,13 +351,18 @@ public class ChestDepositor implements BookDisposal {
 				BookScan scan = scanBooks(player);
 				if (scan.firstSlot() == null) {
 					this.lastBookCount = 0;
-					if (disposable(player.getOffhandItem()) && !this.offhandSwapped) {
+					if (!this.offhandStageLanded && this.offhandSwapLanded(player)) {
+						this.offhandStageLanded = true;
+					}
+					if (disposable(player.getOffhandItem()) && !this.offhandSwapped
+							&& !this.offhandStageLanded) {
 						int swapSlot = findNonBookHotbarSlot(player);
 						// Defensive, unreachable today (audited 2026-09-19): reaching here
 					// means no book sits in any of the 36 inventory slots, so the nine
 					// hotbar slots cannot all be books and the search always finds one.
 					if (swapSlot >= 0) {
 							this.offhandSwapped = true;
+							this.offhandStageLanded = false;
 							this.undoGraceTicks = 0;
 							this.stagedHotbarSlot = swapSlot;
 							this.stagedBook = player.getOffhandItem().copy();
@@ -688,6 +699,15 @@ public class ChestDepositor implements BookDisposal {
 	 * that was staged (all chests refused it — the swap-back restores the original
 	 * state), AND the offhand still holds a non-book. Anything else means the world moved
 	 * on — leave it alone. */
+	/** The raw swap lands in the staged HOTBAR slot, which IS synced through the open
+	 * chest menu; the offhand client value stays stale until the menu closes. */
+	private boolean offhandSwapLanded(LocalPlayer player) {
+		int slot = this.stagedHotbarSlot;
+		if (slot < 0 || this.stagedBook.isEmpty()) return false;
+		ItemStack now = player.getInventory().getItem(slot);
+		return McItem.sameItemSameComponents(now, this.stagedBook) && now.getCount() == this.stagedBook.getCount();
+	}
+
 	private boolean undoOffhandStage(LocalPlayer player) {
 		int slot = this.stagedHotbarSlot;
 		ItemStack displaced = this.stagedDisplaced;
@@ -698,6 +718,7 @@ public class ChestDepositor implements BookDisposal {
 			this.stagedHotbarSlot = -1;
 			this.stagedDisplaced = ItemStack.EMPTY;
 			this.stagedBook = ItemStack.EMPTY;
+			this.offhandStageLanded = false;
 			return true;
 		}
 		ItemStack inSlot = player.getInventory().getItem(slot);
@@ -713,6 +734,11 @@ public class ChestDepositor implements BookDisposal {
 		this.stagedHotbarSlot = -1;
 		this.stagedDisplaced = ItemStack.EMPTY;
 		this.stagedBook = ItemStack.EMPTY;
+		this.offhandStageLanded = false;
+		if (displaced.isEmpty() && inSlot.isEmpty()) {
+			// nothing to restore and no book to move back: skip the pointless swap
+			return true;
+		}
 		if (McPlayer.selectedSlot(player) != slot) {
 			Interactions.selectHotbarSlot(player, slot);
 		}
@@ -725,11 +751,12 @@ public class ChestDepositor implements BookDisposal {
 	/** Hands an un-reversible staging record to the tick-driven deferred undo: the raw
 	 * swap may still be in flight, so its sync can arrive after this object is dropped. */
 	private void deferStagedUndo(LocalPlayer player) {
-		if (this.stagedHotbarSlot < 0 || this.stagedBook.isEmpty() || this.stagedDisplaced.isEmpty()) return;
+		if (this.stagedHotbarSlot < 0 || this.stagedBook.isEmpty()) return;
 		OffhandStageUndo.defer(player, this.stagedHotbarSlot, this.stagedBook, this.stagedDisplaced, false);
 		this.stagedHotbarSlot = -1;
 		this.stagedDisplaced = ItemStack.EMPTY;
 		this.stagedBook = ItemStack.EMPTY;
+		this.offhandStageLanded = false;
 	}
 
 	/** Forgets the drop staging (the stack itself is where the server put it). */

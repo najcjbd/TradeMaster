@@ -26,7 +26,11 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 		this.suppressFocusClear = true;
 		try {
 			for (EnchantmentEntry entry : this.children()) {
-				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) {
+					this.setFocused(entry);
+					this.setDragging(true);
+					return true;
+				}
 			}
 			return false;
 		} finally {
@@ -41,7 +45,11 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 		this.suppressFocusClear = true;
 		try {
 			for (EnchantmentEntry entry : this.children()) {
-				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) {
+					this.setFocused(entry);
+					this.setDragging(true);
+					return true;
+				}
 			}
 			return false;
 		} finally {
@@ -121,6 +129,12 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 		super(client, width, height, top, itemHeight);
 		//?} else {
 		/*super(client, width, height, top, top + height, itemHeight);*/
+		//?}
+		// the base list paints its own top/bottom strips AFTER earlier screen children
+		// with depthFunc ALWAYS on old versions, hiding the tab row/header drawn above
+		// it; our rows draw their own backgrounds
+		//? if <1.21 {
+		/*this.setRenderTopAndBottom(false);*/
 		//?}
 
 		for (var entry : TradeMasterConfig.INSTANCE.enchantments.entrySet()) {

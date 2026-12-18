@@ -429,12 +429,22 @@ public class TradeMasterScreen extends Screen {
 	//? if >=26.1 {
 	/*private boolean activateCurrentList(MouseButtonEvent click, boolean doubled) {
 		ClickableList list = activeList();
-		return list != null && list.activateAt(click, doubled);
+		if (list == null || !list.activateAt(click, doubled)) return false;
+		if (list instanceof net.minecraft.client.gui.components.events.GuiEventListener listener) {
+			this.setFocused(listener);
+		}
+		this.setDragging(true);
+		return true;
 	}*/
 	//?} else {
 	private boolean activateCurrentList(double mouseX, double mouseY, int button) {
 		ClickableList list = activeList();
-		return list != null && list.activateAt(mouseX, mouseY, button);
+		if (list == null || !list.activateAt(mouseX, mouseY, button)) return false;
+		if (list instanceof net.minecraft.client.gui.components.events.GuiEventListener listener) {
+			this.setFocused(listener);
+		}
+		this.setDragging(true);
+		return true;
 	}
 	//?}
 

@@ -46,7 +46,11 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		this.suppressFocusClear = true;
 		try {
 			for (Row entry : this.children()) {
-				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) {
+					this.setFocused(entry);
+					this.setDragging(true);
+					return true;
+				}
 			}
 			return false;
 		} finally {
@@ -61,7 +65,11 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		this.suppressFocusClear = true;
 		try {
 			for (Row entry : this.children()) {
-				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) {
+					this.setFocused(entry);
+					this.setDragging(true);
+					return true;
+				}
 			}
 			return false;
 		} finally {
@@ -141,6 +149,12 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		super(client, width, height, top, itemHeight);
 		//?} else {
 		/*super(client, width, height, top, top + height, itemHeight);*/
+		//?}
+		// the base list paints its own top/bottom strips AFTER earlier screen children
+		// with depthFunc ALWAYS on old versions, hiding the tab row/header drawn above
+		// it; our rows draw their own backgrounds
+		//? if <1.21 {
+		/*this.setRenderTopAndBottom(false);*/
 		//?}
 		// the label/value caches below hold TRANSLATED components: drop them whenever
 		// the screen is (re)built, or a client language change would keep serving the
@@ -612,7 +626,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.x = left;
 			this.y = top;
 			this.entryWidth = width;
-			this.entryHeight = height;
+			this.entryHeight = height + 4;
 			drawRow(new McGraphics(context), mouseX, mouseY, hovered, deltaTicks);
 		}
 		//?} else {
@@ -621,7 +635,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.x = left;
 			this.y = top;
 			this.entryWidth = width;
-			this.entryHeight = height;
+			this.entryHeight = height + 4;
 			drawRow(new McGraphics(context), mouseX, mouseY, hovered, deltaTicks);
 				}*/
 		//?}

@@ -22,7 +22,11 @@ public class KeybindsListWidget extends AbstractSelectionList<KeybindsListWidget
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
 		if (!this.isMouseOver(event.x(), event.y())) return false;
 		for (KeyRow entry : this.children()) {
-			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) {
+					this.setFocused(entry);
+					this.setDragging(true);
+					return true;
+				}
 		}
 		return false;
 	}*/
@@ -31,7 +35,11 @@ public class KeybindsListWidget extends AbstractSelectionList<KeybindsListWidget
 	public boolean activateAt(double mouseX, double mouseY, int button) {
 		if (!this.isMouseOver(mouseX, mouseY)) return false;
 		for (KeyRow entry : this.children()) {
-			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) {
+				this.setFocused(entry);
+				this.setDragging(true);
+				return true;
+			}
 		}
 		return false;
 	}
@@ -95,6 +103,12 @@ public class KeybindsListWidget extends AbstractSelectionList<KeybindsListWidget
 		super(client, width, height, top, itemHeight);
 		//?} else {
 		/*super(client, width, height, top, top + height, itemHeight);*/
+		//?}
+		// the base list paints its own top/bottom strips AFTER earlier screen children
+		// with depthFunc ALWAYS on old versions, hiding the tab row/header drawn above
+		// it; our rows draw their own backgrounds
+		//? if <1.21 {
+		/*this.setRenderTopAndBottom(false);*/
 		//?}
 		addEntry(new KeyRow("key.trade-master.open_menu",
 				() -> Platforms.get().keybindLabel("open_menu")));
@@ -197,12 +211,12 @@ public class KeybindsListWidget extends AbstractSelectionList<KeybindsListWidget
 		//?} elif >=1.20 {
 		@Override
 		public void render(GuiGraphics context, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float deltaTicks) {
-			drawRow(new McGraphics(context), left, top, width, height);
+			drawRow(new McGraphics(context), left, top, width, height + 4);
 		}
 		//?} else {
 		/*@Override
 		public void render(com.mojang.blaze3d.vertex.PoseStack context, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float deltaTicks) {
-			drawRow(new McGraphics(context), left, top, width, height);
+			drawRow(new McGraphics(context), left, top, width, height + 4);
 				}*/
 		//?}
 

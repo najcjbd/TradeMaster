@@ -149,6 +149,9 @@ public class GrindstoneRecycler implements BookDisposal {
 	 * also displaced the slot's own item into the offhand; it is swapped back once the
 	 * book is gone, so the item does not stay in the offhand after the run. */
 	private int stagedHotbarSlot = -1;
+	/** True once the raw staging swap is observed landing in the staged hotbar slot
+	 * (the offhand slot does not sync while the grindstone menu is open). */
+	private boolean offhandStageLanded = false;
 	/** Item that staging swap pushed into the offhand (a copy), so the undo can prove
 	 * the offhand still holds exactly that and not something the player put there. */
 	private ItemStack stagedDisplaced = ItemStack.EMPTY;
@@ -292,6 +295,16 @@ public class GrindstoneRecycler implements BookDisposal {
 				}
 				// counted once and reused: this branch runs every grind cycle tick
 				int enchantedBooks = Preconditions.countItem(player, Items.ENCHANTED_BOOK);
+				if (this.offhandStageLanded) {
+					// the client offhand is stale while the menu lacks an offhand slot:
+					// do not count the book we already swapped into the hotbar
+					ItemStack off = player.getOffhandItem();
+					if (off.is(Items.ENCHANTED_BOOK)
+							&& McItem.sameItemSameComponents(off, this.stagedBook)
+							&& off.getCount() <= this.stagedBook.getCount()) {
+						enchantedBooks -= off.getCount();
+					}
+				}
 				if (enchantedBooks == 0) {
 					Interactions.closeMenuSafely(player);
 					if (!undoOffhandStage(player)) deferStagedUndo(player);
@@ -334,7 +347,7 @@ public class GrindstoneRecycler implements BookDisposal {
 					this.state = State.PLACE;
 					return StepResult.RUNNING;
 				}
-				if (player.getOffhandItem().is(Items.ENCHANTED_BOOK)) {
+				if (!this.offhandStageLanded && player.getOffhandItem().is(Items.ENCHANTED_BOOK)) {
 					// the offhand is not part of the grindstone menu: stage it into
 					// a non-book hotbar slot via the raw swap packet (no client-side
 					// prediction — the sync decides whether it landed)
@@ -351,6 +364,7 @@ public class GrindstoneRecycler implements BookDisposal {
 					this.stagedHotbarSlot = swapSlot;
 					this.stagedDisplaced = player.getInventory().getItem(swapSlot).copy();
 					this.stagedBook = player.getOffhandItem().copy();
+					this.offhandStageLanded = false;
 					player.connection.send(new ServerboundPlayerActionPacket(
 							ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND,
 							BlockPos.ZERO, Direction.DOWN));
@@ -368,7 +382,8 @@ public class GrindstoneRecycler implements BookDisposal {
 					this.state = State.SEEK;
 					return StepResult.RUNNING;
 				}
-				if (!player.getOffhandItem().is(Items.ENCHANTED_BOOK)) {
+				if (this.offhandSwapLanded(player)) {
+					this.offhandStageLanded = true;
 					this.state = State.SCAN;
 				} else if (++this.waitTicks > 40) {
 					// never resend the raw offhand swap: a landed-but-unsynced swap
@@ -911,6 +926,16 @@ public class GrindstoneRecycler implements BookDisposal {
 	 * when the exact post-swap state is still observed: no book in the offhand AND the
 	 * staged slot empty (the book was ground or dropped). Any other state means the
 	 * world moved on — leave it alone. */
+	/** The raw swap lands in the staged HOTBAR slot, which is part of the open
+	 * grindstone menu and therefore server-synced; the client offhand slot stays
+	 * stale until the menu closes. */
+	private boolean offhandSwapLanded(net.minecraft.client.player.LocalPlayer player) {
+		int slot = this.stagedHotbarSlot;
+		if (slot < 0 || this.stagedBook.isEmpty()) return false;
+		ItemStack now = player.getInventory().getItem(slot);
+		return McItem.sameItemSameComponents(now, this.stagedBook) && now.getCount() == this.stagedBook.getCount();
+	}
+
 	private boolean undoOffhandStage(net.minecraft.client.player.LocalPlayer player) {
 		int slot = this.stagedHotbarSlot;
 		ItemStack displaced = this.stagedDisplaced;
@@ -919,22 +944,33 @@ public class GrindstoneRecycler implements BookDisposal {
 			this.stagedHotbarSlot = -1;
 			this.stagedDisplaced = ItemStack.EMPTY;
 			this.stagedBook = ItemStack.EMPTY;
+			this.offhandStageLanded = false;
 			return true;
 		}
-		// the staged slot must hold nothing / the plain book the grindstone produced,
-		// OR exactly the book a LANDED staging swap moved there (reverse it)
 		ItemStack inSlot = player.getInventory().getItem(slot);
 		boolean stagedBookLanded = !book.isEmpty()
 				&& McItem.sameItemSameComponents(inSlot, book)
 				&& inSlot.getCount() <= book.getCount();
-		if (!inSlot.isEmpty() && !inSlot.is(Items.BOOK) && !stagedBookLanded) return false;
-		// the offhand must still carry exactly what the swap displaced (count too:
-		// a player split/merge would otherwise swap the whole foreign stack away)
-		if (!McItem.sameItemSameComponents(player.getOffhandItem(), displaced)
-				|| player.getOffhandItem().getCount() != displaced.getCount()) return false;
+		boolean plainResult = inSlot.is(Items.BOOK);
+		if (!inSlot.isEmpty() && !plainResult && !stagedBookLanded) return false;
+		ItemStack off = player.getOffhandItem();
+		if (displaced.isEmpty()) {
+			if (!off.isEmpty()) return false;
+			if (!stagedBookLanded) {
+				// empty slot or the ground plain book: nothing to move back to offhand
+				this.stagedHotbarSlot = -1;
+				this.stagedDisplaced = ItemStack.EMPTY;
+				this.stagedBook = ItemStack.EMPTY;
+				this.offhandStageLanded = false;
+				return true;
+			}
+		} else if (!McItem.sameItemSameComponents(off, displaced) || off.getCount() != displaced.getCount()) {
+			return false;
+		}
 		this.stagedHotbarSlot = -1;
 		this.stagedDisplaced = ItemStack.EMPTY;
 		this.stagedBook = ItemStack.EMPTY;
+		this.offhandStageLanded = false;
 		if (McPlayer.selectedSlot(player) != slot) {
 			Interactions.selectHotbarSlot(player, slot);
 		}
@@ -945,11 +981,12 @@ public class GrindstoneRecycler implements BookDisposal {
 	}
 
 	private void deferStagedUndo(net.minecraft.client.player.LocalPlayer player) {
-		if (this.stagedHotbarSlot < 0 || this.stagedBook.isEmpty() || this.stagedDisplaced.isEmpty()) return;
+		if (this.stagedHotbarSlot < 0 || this.stagedBook.isEmpty()) return;
 		OffhandStageUndo.defer(player, this.stagedHotbarSlot, this.stagedBook, this.stagedDisplaced, true);
 		this.stagedHotbarSlot = -1;
 		this.stagedDisplaced = ItemStack.EMPTY;
 		this.stagedBook = ItemStack.EMPTY;
+		this.offhandStageLanded = false;
 	}
 
 	private StepResult beginChestStash(net.minecraft.client.player.LocalPlayer player) {

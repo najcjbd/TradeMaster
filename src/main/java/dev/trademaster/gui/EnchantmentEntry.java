@@ -277,7 +277,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 		this.x = left;
 		this.y = top;
 		this.entryWidth = width;
-		this.entryHeight = height;
+		this.entryHeight = height + 4;
 		drawRow(new McGraphics(context), mouseX, mouseY, deltaTicks);
 	}
 	//?} else {
@@ -286,7 +286,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 		this.x = left;
 		this.y = top;
 		this.entryWidth = width;
-		this.entryHeight = height;
+		this.entryHeight = height + 4;
 		drawRow(new McGraphics(context), mouseX, mouseY, deltaTicks);
 		}*/
 	//?}

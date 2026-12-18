@@ -41,9 +41,15 @@ public final class OffhandStageUndo {
 
 	private static final List<Pending> PENDING = new ArrayList<>();
 
+	/** Drops every pending undo; called when a new run starts so a leftover entry from
+	 * an aborted run cannot swap items or change the hotbar slot mid-pipeline. */
+	public static void reset() {
+		PENDING.clear();
+	}
+
 	public static void defer(LocalPlayer player, int slot, ItemStack book, ItemStack displaced,
 			boolean allowPlainBook) {
-		if (player == null || slot < 0 || book.isEmpty() || displaced.isEmpty()) return;
+		if (player == null || slot < 0 || book.isEmpty()) return;
 		PENDING.removeIf(p -> p.player.equals(player.getUUID()) && p.slot == slot);
 		PENDING.add(new Pending(player.getUUID(), slot, book.copy(), displaced.copy(), allowPlainBook));
 	}
@@ -59,18 +65,34 @@ public final class OffhandStageUndo {
 		Iterator<Pending> it = PENDING.iterator();
 		while (it.hasNext()) {
 			Pending p = it.next();
-			if (!p.player.equals(player.getUUID()) || ++p.ticks > 80) {
+			if (!p.player.equals(player.getUUID())) {
 				it.remove();
 				continue;
 			}
 			if (player.containerMenu != player.inventoryMenu) continue;
+			if (++p.ticks > 80) {
+				it.remove();
+				continue;
+			}
 			ItemStack inSlot = player.getInventory().getItem(p.slot);
-			boolean slotOk = inSlot.isEmpty()
-					|| (McItem.sameItemSameComponents(inSlot, p.book) && inSlot.getCount() <= p.book.getCount())
-					|| (p.allowPlainBook && inSlot.is(Items.BOOK));
+			boolean stagedBookLanded = !p.book.isEmpty()
+					&& McItem.sameItemSameComponents(inSlot, p.book)
+					&& inSlot.getCount() <= p.book.getCount();
+			boolean plainResult = p.allowPlainBook && inSlot.is(Items.BOOK);
+			boolean slotOk = inSlot.isEmpty() || stagedBookLanded || plainResult;
+			if (!slotOk) continue;
 			ItemStack off = player.getOffhandItem();
-			boolean offOk = McItem.sameItemSameComponents(off, p.displaced) && off.getCount() == p.displaced.getCount();
-			if (!slotOk || !offOk) continue;
+			if (p.displaced.isEmpty()) {
+				if (!off.isEmpty()) continue;
+				if (!stagedBookLanded) {
+					// empty slot or the ground plain book: no displaced item to return,
+					// so leave the result in the inventory and drop the record
+					it.remove();
+					continue;
+				}
+			} else if (!McItem.sameItemSameComponents(off, p.displaced) || off.getCount() != p.displaced.getCount()) {
+				continue;
+			}
 			int previousSelection = McPlayer.selectedSlot(player);
 			if (previousSelection != p.slot) Interactions.selectHotbarSlot(player, p.slot);
 			player.connection.send(new ServerboundPlayerActionPacket(

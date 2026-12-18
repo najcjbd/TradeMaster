@@ -397,26 +397,28 @@ public final class RerollController {
 		RunSession s = new RunSession(config.lecternPos, config.summonButtonPos,
 				config.sendAwayButtonPos);
 		s.movementGuard.start(player.position());
-		boolean carriedUnproven = false;
-		if (!config.pendingUnprovenMatches.isEmpty()) {
+		java.util.List<TradeMasterConfig.PendingUnproven> carriedUnproven = new ArrayList<>();
+		java.util.LinkedHashSet<ResourceLocation> carriedTargets = new java.util.LinkedHashSet<>();
+		if (!config.pendingUnproven.isEmpty()) {
 			ResourceLocation currentDimension = McRegistry.keyId(mc.level.dimension());
 			String currentWorld = currentWorldKey();
-			boolean worldMatches = config.pendingUnprovenWorld == null || currentWorld == null
-					|| config.pendingUnprovenWorld.equals(currentWorld);
-			boolean appliesHere = worldMatches && (config.pendingUnprovenDimension == null
-					|| config.pendingUnprovenDimension.equals(currentDimension));
-			if (appliesHere) {
-				s.lockedIds.addAll(config.pendingUnprovenMatches);
-				carriedUnproven = true;
+			for (TradeMasterConfig.PendingUnproven entry : config.pendingUnproven) {
+				if (entry == null || entry.targets.isEmpty()) continue;
+				if (!TradeMasterConfig.pendingUnprovenAppliesHere(entry, currentWorld, currentDimension)) continue;
+				s.lockedIds.addAll(entry.targets);
+				carriedUnproven.add(entry);
+				carriedTargets.addAll(entry.targets);
+				// NOT cleared yet: a rejected start (missing axe/materials/all done)
+				// must keep the skip; it is consumed only when the run starts
+			}
+			if (!carriedUnproven.isEmpty()) {
 				chat(McText.translatable("trademaster.message.unproven_skipped",
-								String.join(", ", config.pendingUnprovenMatches.stream()
+								String.join(", ", carriedTargets.stream()
 										.map(Object::toString).sorted().toList()))
 						.withStyle(ChatFormatting.YELLOW));
-				// NOT cleared yet: a rejected start (missing axe/materials) must keep
-				// the skip for the retry; it is consumed only when the run starts
 			}
-			// captured in another dimension: keep it for when the player returns.
-			// Dropping it there would re-demand a possibly-delivered item (double buy).
+			// entries captured in another world/dimension stay for when the player
+			// returns; dropping them would re-demand a possibly-delivered item
 		}
 		// sand-wheel mode definition snapshot: a mid-run change to the enable flag
 		// or the grindstone position stops the run (see grindstoneConfigChanged)
@@ -442,14 +444,8 @@ public final class RerollController {
 		warnUnmatchableDemands(mc);
 		warnAliasCollisions(s);
 		if (s.matcher.isEmpty()) {
-			// when the carried skip was the only demand, consume it: the next start
-			// must retry those targets instead of reporting "all done" for ever
-			if (carriedUnproven) {
-				config.pendingUnprovenMatches.clear();
-				config.pendingUnprovenDimension = null;
-				config.pendingUnprovenWorld = null;
-				config.save();
-			}
+			// a refused start must retain the skip: clearing it here would let the
+			// very next start re-demand (and possibly double-buy) the unproven item
 			chat(McText.translatable("trademaster.message.all_done").withStyle(ChatFormatting.GREEN));
 			return false;
 		}
@@ -482,10 +478,8 @@ public final class RerollController {
 		// keeps the user's in-progress pick alive
 		PositionPicker.cancel();
 		loggedOnce.clear();
-		if (carriedUnproven) {
-			config.pendingUnprovenMatches.clear();
-			config.pendingUnprovenDimension = null;
-			config.pendingUnprovenWorld = null;
+		if (!carriedUnproven.isEmpty()) {
+			config.pendingUnproven.removeAll(carriedUnproven);
 			config.save();
 		}
 		session = s;
@@ -504,6 +498,7 @@ public final class RerollController {
 		sneakPaused = false;
 		xpNamingPaused = false;
 		LecternRestock.resetRestock();
+		dev.trademaster.exec.OffhandStageUndo.reset();
 		dev.trademaster.exec.DispenserCheck.resetLateOpenMemory();
 		dispenserCheck = null;
 		dispenserUnverified = false;
@@ -2234,26 +2229,22 @@ public final class RerollController {
 		TradeMatcher.MatchedTrade expected = lockExecutor == null ? null : lockExecutor.expected();
 		boolean emergency = expected != null && expected != s.matchedTrade;
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
-		int before = config.pendingUnprovenMatches.size();
+		java.util.LinkedHashSet<ResourceLocation> ids = new java.util.LinkedHashSet<>();
 		if (emergency) {
 			// locking the villager covers the matched targets even through a different
 			// emergency book (same rule as finishLock's lockedIds vouching); carry both
 			// so an uncertain click cannot make the next run buy them again
-			if (s.matchedTrade != null) {
-				for (ResourceLocation id : s.matchedTrade.matchedIds()) {
-					if (!config.pendingUnprovenMatches.contains(id)) config.pendingUnprovenMatches.add(id);
-				}
-			}
-			for (ResourceLocation id : fulfilledTargetIds(expected)) {
-				if (!config.pendingUnprovenMatches.contains(id)) config.pendingUnprovenMatches.add(id);
-			}
+			if (s.matchedTrade != null) ids.addAll(s.matchedTrade.matchedIds());
+			ids.addAll(fulfilledTargetIds(expected));
 		} else if (s.matchedTrade != null) {
-			config.pendingUnprovenMatches.addAll(s.matchedTrade.matchedIds());
+			ids.addAll(s.matchedTrade.matchedIds());
 		}
-		if (config.pendingUnprovenMatches.size() != before) {
-			config.pendingUnprovenDimension = sessionDimension;
-			config.pendingUnprovenWorld = currentWorldKey();
-			config.save();
+		if (!ids.isEmpty()) {
+			// keyed by the capture context: a later unproven click in another world or
+			// dimension must never retarget or merge into this entry
+			TradeMasterConfig.PendingUnproven entry =
+					config.pendingUnprovenEntry(currentWorldKey(), sessionDimension);
+			if (entry.targets.addAll(ids)) config.save();
 		}
 		debug("unproven purchase: carrying its targets into the next run");
 	}

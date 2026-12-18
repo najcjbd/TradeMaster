@@ -1,5 +1,6 @@
 package dev.trademaster.config;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.trademaster.testutil.McTest;
@@ -287,28 +288,56 @@ class ConfigRoundTripTest {
 
 	@Test
 	void pendingUnprovenRoundTripsAndClears() {
-		c().pendingUnprovenMatches.clear();
-		c().pendingUnprovenMatches.add(McIds.mc("sharpness"));
-		c().pendingUnprovenMatches.add(McIds.mc("mending"));
-		c().pendingUnprovenDimension = McIds.mc("overworld");
-		c().pendingUnprovenWorld = "sp:rig";
+		c().pendingUnproven.clear();
+		TradeMasterConfig.PendingUnproven first = c().pendingUnprovenEntry("sp:rig", McIds.mc("overworld"));
+		first.targets.add(McIds.mc("sharpness"));
+		first.targets.add(McIds.mc("mending"));
 		JsonObject root = ConfigTest.write(c());
 		JsonObject pending = root.getAsJsonObject("pendingUnproven");
 		assertEquals("sp:rig", pending.get("world").getAsString());
 		assertEquals("minecraft:overworld", pending.get("dimension").getAsString());
 		assertTrue(pending.getAsJsonArray("targets").toString().contains("minecraft:sharpness"));
 
-		c().pendingUnprovenMatches.clear();
-		c().pendingUnprovenDimension = null;
-		c().pendingUnprovenWorld = null;
+		c().pendingUnproven.clear();
 		ConfigTest.read(c(), root);
-		assertEquals(2, c().pendingUnprovenMatches.size());
-		assertEquals(McIds.mc("overworld"), c().pendingUnprovenDimension);
-		assertEquals("sp:rig", c().pendingUnprovenWorld);
+		assertEquals(1, c().pendingUnproven.size());
+		TradeMasterConfig.PendingUnproven read = c().pendingUnproven.get(0);
+		assertEquals(2, read.targets.size());
+		assertEquals(McIds.mc("overworld"), read.dimension);
+		assertEquals("sp:rig", read.world);
 
-		c().pendingUnprovenMatches.clear();
-		c().pendingUnprovenDimension = null;
-		c().pendingUnprovenWorld = null;
+		// a second world/dimension gets its own entry; neither may retarget the other
+		TradeMasterConfig.PendingUnproven second = c().pendingUnprovenEntry("sp:other", McIds.mc("the_nether"));
+		second.targets.add(McIds.mc("unbreaking"));
+		root = ConfigTest.write(c());
+		JsonObject wrapper = root.getAsJsonObject("pendingUnproven");
+		assertEquals(2, wrapper.getAsJsonArray("entries").size());
+		c().pendingUnproven.clear();
+		ConfigTest.read(c(), root);
+		assertEquals(2, c().pendingUnproven.size());
+		TradeMasterConfig.PendingUnproven loadedFirst = c().pendingUnproven.get(0);
+		TradeMasterConfig.PendingUnproven loadedSecond = c().pendingUnproven.get(1);
+		assertTrue(TradeMasterConfig.pendingUnprovenAppliesHere(loadedFirst, "sp:rig", McIds.mc("overworld")));
+		assertFalse(TradeMasterConfig.pendingUnprovenAppliesHere(loadedFirst, "sp:rig", McIds.mc("the_nether")));
+		assertFalse(TradeMasterConfig.pendingUnprovenAppliesHere(loadedSecond, "sp:rig", McIds.mc("overworld")));
+		assertTrue(TradeMasterConfig.pendingUnprovenAppliesHere(loadedSecond, "sp:other", McIds.mc("the_nether")));
+		assertTrue(TradeMasterConfig.pendingUnprovenAppliesHere(loadedFirst, null, McIds.mc("overworld")));
+
+		// legacy single-object shape is still accepted
+		JsonObject legacyRoot = new JsonObject();
+		JsonObject legacy = new JsonObject();
+		legacy.addProperty("world", "sp:old");
+		legacy.addProperty("dimension", "minecraft:overworld");
+		JsonArray legacyTargets = new JsonArray();
+		legacyTargets.add("minecraft:protection");
+		legacy.add("targets", legacyTargets);
+		legacyRoot.add("pendingUnproven", legacy);
+		c().pendingUnproven.clear();
+		ConfigTest.read(c(), legacyRoot);
+		assertEquals(1, c().pendingUnproven.size());
+		assertTrue(c().pendingUnproven.get(0).targets.contains(McIds.mc("protection")));
+
+		c().pendingUnproven.clear();
 		assertFalse(ConfigTest.write(c()).has("pendingUnproven"));
 	}
 
