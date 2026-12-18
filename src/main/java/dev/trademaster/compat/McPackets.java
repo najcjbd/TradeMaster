@@ -3,7 +3,9 @@ package dev.trademaster.compat;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
-//? if <26.3 {
+//? if >=26.3 {
+/*import net.minecraft.network.protocol.game.ServerboundPunchPacket;*/
+//?} else {
 import net.minecraft.network.protocol.game.ServerboundSwingPacket;
 //?}
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -22,14 +24,17 @@ public final class McPackets {
 		//?}
 	}
 
-	/** Swings visibly. 26.3 removed {@code ServerboundSwingPacket} and moved the swing
-	 * animation into {@code swing(hand, animation, boolean)}; on a client that call only
-	 * starts the LOCAL animation (the packet it may broadcast is server-side), so there is
-	 * nothing left to send explicitly. Before 26.3 the swing was announced with an explicit
-	 * swing packet, as the mod has always done. */
+	/** Swings visibly. 26.3 removed {@code ServerboundSwingPacket}; the client now
+	 * announces a main-hand swing with {@code ServerboundPunchPacket} (the only hand the
+	 * server's handlePunch animates) while the local animation goes through
+	 * {@code swing(hand, animation, true)}. Off-hand swings are not representable by that
+	 * packet and are left to the server's use-item response. */
 	public static void swing(LocalPlayer player, InteractionHand hand) {
 		//? if >=26.3 {
-		/*player.swing(hand, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);*/
+		/*player.swing(hand, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
+		if (hand == InteractionHand.MAIN_HAND) {
+			player.connection.send(ServerboundPunchPacket.INSTANCE);
+		}*/
 		//?} else {
 		player.swing(hand, true);
 		player.connection.send(new ServerboundSwingPacket(hand));
@@ -46,10 +51,14 @@ public final class McPackets {
 		//?}
 	}
 
-	/** Sends only the swing packet. 26.3 has no swing packet at all (the swing is a local
-	 * animation plus a server-side broadcast), so this is a no-op there. */
+	/** Sends only the swing packet. On 26.3 the main-hand equivalent is
+	 * {@code ServerboundPunchPacket}; off-hand has no equivalent packet. */
 	public static void sendSwingPacket(LocalPlayer player, InteractionHand hand) {
-		//? if <26.3 {
+		//? if >=26.3 {
+		/*if (hand == InteractionHand.MAIN_HAND) {
+			player.connection.send(ServerboundPunchPacket.INSTANCE);
+		}*/
+		//?} else {
 		player.connection.send(new ServerboundSwingPacket(hand));
 		//?}
 	}

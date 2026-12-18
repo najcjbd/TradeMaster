@@ -40,16 +40,18 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	//? if >=26.1 {
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		if (!this.isMouseOver(event.x(), event.y())) return false;
 		for (Row entry : this.children()) {
-			if (entry.mouseClicked(event, doubled)) return true;
+			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
 		}
 		return false;
 	}*/
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
+		if (!this.isMouseOver(mouseX, mouseY)) return false;
 		for (Row entry : this.children()) {
-			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
 		}
 		return false;
 	}
@@ -303,8 +305,15 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		// out-of-world coordinates would make presses/detection target a place the
 		// server rejects or that is beyond the world border — refuse them at parse
 		if (Math.abs(values[0]) > 30_000_000 || Math.abs(values[2]) > 30_000_000) return null;
-		if (player != null && (values[1] < dev.trademaster.compat.McEntity.level(player).dimensionType().minY()
-				|| values[1] >= dev.trademaster.compat.McEntity.level(player).dimensionType().minY() + dev.trademaster.compat.McEntity.level(player).dimensionType().height())) return null;
+		if (player != null) {
+			if (values[1] < dev.trademaster.compat.McEntity.level(player).dimensionType().minY()
+					|| values[1] >= dev.trademaster.compat.McEntity.level(player).dimensionType().minY()
+							+ dev.trademaster.compat.McEntity.level(player).dimensionType().height()) return null;
+		} else if (values[1] < -2048 || values[1] > 2047) {
+			// title screen (no level): use the same widest build range readPos accepts,
+			// or the saved position would be silently dropped on reload
+			return null;
+		}
 		return new BlockPos(values[0], values[1], values[2]);
 	}
 
@@ -417,7 +426,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	public boolean charTyped(CharacterEvent input) {
 		if (!input.isAllowedChatCharacter()) return false;
 		for (Row row : this.children()) {
-			if (row.handleChar((char) input.codepoint())) return true;
+			if (row.handleChar(input.codepoint())) return true;
 		}
 		return super.charTyped(input);
 	}*/
@@ -442,7 +451,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	public boolean charTyped(char c, int modifiers) {
 		if (!McInput.isAllowedChatCharacter(c)) return false;
 		for (Row row : this.children()) {
-			if (row.handleChar(c)) return true;
+			if (row.handleChar((int) c)) return true;
 		}
 		return super.charTyped(c, modifiers);
 	}
@@ -603,7 +612,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 
 		public boolean handleKey(int keyCode, int scanCode, int modifiers) { return false; }
 		public void handleRelease(int keyCode, int scanCode, int modifiers) {}
-		public boolean handleChar(char c) { return false; }
+		public boolean handleChar(int codepoint) { return false; }
 
 		/** IME preedit forward (Android/IM keyboards): see the list-level override. 26.1-only. */
 		//? if >=26.1 {
@@ -1079,8 +1088,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		}
 
 		@Override
-		public boolean handleChar(char c) {
-			return this.field.isFocused() && McInput.charTyped(this.field, c, 0);
+		public boolean handleChar(int codepoint) {
+			return this.field.isFocused() && McInput.charTyped(this.field, codepoint, 0);
 		}
 
 		//? if >=26.1 {
@@ -1303,8 +1312,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		}
 
 		@Override
-		public boolean handleChar(char c) {
-			return this.field.isFocused() && McInput.charTyped(this.field, c, 0);
+		public boolean handleChar(int codepoint) {
+			return this.field.isFocused() && McInput.charTyped(this.field, codepoint, 0);
 		}
 
 		//? if >=26.1 {
@@ -1463,8 +1472,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		}
 
 		@Override
-		public boolean handleChar(char c) {
-			return this.field.isFocused() && McInput.charTyped(this.field, c, 0);
+		public boolean handleChar(int codepoint) {
+			return this.field.isFocused() && McInput.charTyped(this.field, codepoint, 0);
 		}
 
 		//? if >=26.1 {
@@ -1636,8 +1645,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		}
 
 		@Override
-		public boolean handleChar(char c) {
-			return this.field.isFocused() && McInput.charTyped(this.field, c, 0);
+		public boolean handleChar(int codepoint) {
+			return this.field.isFocused() && McInput.charTyped(this.field, codepoint, 0);
 		}
 
 		//? if >=26.1 {
@@ -1774,8 +1783,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		}
 
 		@Override
-		public boolean handleChar(char c) {
-			return this.field.isFocused() && McInput.charTyped(this.field, c, 0);
+		public boolean handleChar(int codepoint) {
+			return this.field.isFocused() && McInput.charTyped(this.field, codepoint, 0);
 		}
 
 		//? if >=26.1 {
@@ -2017,8 +2026,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		}
 
 		@Override
-		public boolean handleChar(char c) {
-			return this.field.isFocused() && McInput.charTyped(this.field, c, 0);
+		public boolean handleChar(int codepoint) {
+			return this.field.isFocused() && McInput.charTyped(this.field, codepoint, 0);
 		}
 
 		//? if >=26.1 {

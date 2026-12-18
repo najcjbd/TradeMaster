@@ -46,16 +46,18 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 	//? if >=26.1 {
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		if (!this.isMouseOver(event.x(), event.y())) return false;
 		for (AliasRow entry : this.children()) {
-			if (entry.mouseClicked(event, doubled)) return true;
+			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
 		}
 		return false;
 	}*/
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
+		if (!this.isMouseOver(mouseX, mouseY)) return false;
 		for (AliasRow entry : this.children()) {
-			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
 		}
 		return false;
 	}

@@ -21,16 +21,18 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 	//? if >=26.1 {
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		if (!this.isMouseOver(event.x(), event.y())) return false;
 		for (EnchantmentEntry entry : this.children()) {
-			if (entry.mouseClicked(event, doubled)) return true;
+			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
 		}
 		return false;
 	}*/
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
+		if (!this.isMouseOver(mouseX, mouseY)) return false;
 		for (EnchantmentEntry entry : this.children()) {
-			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
 		}
 		return false;
 	}
@@ -254,7 +256,7 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 	@Override
 	public boolean charTyped(net.minecraft.client.input.CharacterEvent input) {
 		if (!input.isAllowedChatCharacter()) return false;
-		return handleCharTyped((char) input.codepoint()) || super.charTyped(input);
+		return handleCharTyped(input.codepoint()) || super.charTyped(input);
 	}*/
 	//?} else {
 	@Override
@@ -270,7 +272,7 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 	@Override
 	public boolean charTyped(char c, int modifiers) {
 		if (!McInput.isAllowedChatCharacter(c)) return false;
-		return handleCharTyped(c) || super.charTyped(c, modifiers);
+		return handleCharTyped((int) c) || super.charTyped(c, modifiers);
 	}
 	//?}
 
@@ -290,11 +292,11 @@ public class EnchantmentsListWidget extends AbstractSelectionList<EnchantmentEnt
 		return false;
 	}
 
-	private boolean handleCharTyped(char c) {
+	private boolean handleCharTyped(int codepoint) {
 		boolean consumed = false;
 		for (EnchantmentEntry e : this.children()) {
-			consumed |= McInput.charTyped(e.maxPriceField, c, 0);
-			consumed |= McInput.charTyped(e.levelField, c, 0);
+			consumed |= McInput.charTyped(e.maxPriceField, codepoint, 0);
+			consumed |= McInput.charTyped(e.levelField, codepoint, 0);
 		}
 		// consuming here matters: the screen falls back to the screen-level focused
 		// widget (this list) and would deliver the same character a second time

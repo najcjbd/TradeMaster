@@ -808,6 +808,12 @@ public final class RerollController {
 	}
 
 	private static void enter(Phase next) {
+		// a finishing sub-phase gets its own deferred-stop window (naming -> send-away
+		// -> post-dispatch break can legitimately exceed one 620-tick budget)
+		if (next == Phase.NAME || next == Phase.SEND_AWAY
+				|| (next == Phase.ENSURE_LECTERN && postDispatchRefresh)) {
+			deferredStopTicks = 0;
+		}
 		// a new phase gets a fresh cursor-block grace (the condition may clear with it)
 		cursorBlockTicks = 0;
 		if (next == Phase.WAIT_PROFESSION) professionStableTicks = 0;
@@ -1942,14 +1948,14 @@ public final class RerollController {
 				Component reason = McText.translatable("trademaster.message.material_short");
 				if (s.matchedTrade != null && s.matchedTrade.offerIndex() < offers.size()) {
 					Component lack = Preconditions.shortfall(player,
-							OfferCosts.pricingSlots(offers.get(s.matchedTrade.offerIndex())));
+							OfferCosts.chargedSlots(offers.get(s.matchedTrade.offerIndex())));
 					if (lack != null) reason = lack;
 				}
 				stop(reason, ChatFormatting.RED);
 				return;
 			}
 			MerchantOffer offer = offers.get(slot);
-			if (!Preconditions.checkLockMaterials(player, OfferCosts.pricingSlots(offer))) {
+			if (!Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(offer))) {
 				// the matched offer became unaffordable (emeralds spent manually):
 				// the villager is still unlocked, so treat it like a drift — give the
 				// budget back and re-detect. The affordability gate in handleOffers
@@ -2210,9 +2216,17 @@ public final class RerollController {
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		int before = config.pendingUnprovenMatches.size();
 		if (emergency) {
-			// the matched (unaffordable) book was NOT bought: only the emergency book's
-			// own fulfilled targets may be skipped next run
-			config.pendingUnprovenMatches.addAll(fulfilledTargetIds(expected));
+			// locking the villager covers the matched targets even through a different
+			// emergency book (same rule as finishLock's lockedIds vouching); carry both
+			// so an uncertain click cannot make the next run buy them again
+			if (s.matchedTrade != null) {
+				for (ResourceLocation id : s.matchedTrade.matchedIds()) {
+					if (!config.pendingUnprovenMatches.contains(id)) config.pendingUnprovenMatches.add(id);
+				}
+			}
+			for (ResourceLocation id : fulfilledTargetIds(expected)) {
+				if (!config.pendingUnprovenMatches.contains(id)) config.pendingUnprovenMatches.add(id);
+			}
 		} else if (s.matchedTrade != null) {
 			config.pendingUnprovenMatches.addAll(s.matchedTrade.matchedIds());
 		}
@@ -2639,7 +2653,7 @@ public final class RerollController {
 			LocalPlayer player = Minecraft.getInstance().player;
 			MerchantOffer matchedOffer = snapshot.offers().get(hit.offerIndex());
 			boolean payable = player != null
-					&& Preconditions.checkLockMaterials(player, OfferCosts.pricingSlots(matchedOffer));
+					&& Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(matchedOffer));
 			if (!payable) {
 				// The matched book cannot be paid for. Locking the villager is what the
 				// run is after and a single purchase does it, so buy the cheapest OTHER
@@ -2651,7 +2665,7 @@ public final class RerollController {
 					debug("offers: matched " + hit.price() + ", unaffordable; emergency buy at slot " + alt);
 					// lowest-priced affordable book (the run only needs the LOCK); name the
 					// ACTUAL price item, which need not be an emerald under custom specs
-					java.util.List<net.minecraft.world.item.ItemStack> altCosts = OfferCosts.pricingSlots(altOffer);
+					java.util.List<net.minecraft.world.item.ItemStack> altCosts = OfferCosts.chargedSlots(altOffer);
 					Component priceText = altCosts.isEmpty() || altCosts.get(0).isEmpty()
 							? McText.literal(String.valueOf(TradeMatcher.offerPrice(altOffer)))
 							: McText.literal(TradeMatcher.offerPrice(altOffer) + "x ")
@@ -2684,7 +2698,7 @@ public final class RerollController {
 					// name the slot that cannot be paid; the emerald wording stays as the
 					// fallback when the offer vanished before we could look at it
 					Component lack = player != null && hit.offerIndex() < snapshot.offers().size()
-							? Preconditions.shortfall(player, OfferCosts.pricingSlots(snapshot.offers().get(hit.offerIndex())))
+							? Preconditions.shortfall(player, OfferCosts.chargedSlots(snapshot.offers().get(hit.offerIndex())))
 							: null;
 					stop(lack != null ? lack
 							: McText.translatable("trademaster.message.material_short"),
@@ -3412,7 +3426,7 @@ public final class RerollController {
 				&& skipPreview.test(hit.offerIndex());
 		boolean matchedPayable = hit != null && !matchedIsPreview && player != null
 				&& hit.offerIndex() < offers.size()
-				&& Preconditions.checkLockMaterials(player, OfferCosts.pricingSlots(offers.get(hit.offerIndex())));
+				&& Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(offers.get(hit.offerIndex())));
 		if (!matchedPayable && player != null) {
 			// the matched book is unaffordable (emeralds spent, or a combo priced
 			// above what the player carries while every single target still fits):
@@ -3459,7 +3473,7 @@ public final class RerollController {
 			if (!allKeyed) continue;
 			int price = TradeMatcher.offerPrice(offer);
 			if (price >= bestPrice) continue;
-			if (!Preconditions.checkLockMaterials(player, OfferCosts.pricingSlots(offer))) continue;
+			if (!Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(offer))) continue;
 			bestSlot = i;
 			bestPrice = price;
 		}
@@ -3601,9 +3615,6 @@ public final class RerollController {
 			sendAwayPresser.abortCleanly();
 			sendAwayPresser = null;
 		}
-		// AFTER the pressers: their abortCleanly restores the slot captured when the
-		// press started, so running this first would be overwritten
-		LecternRestock.restoreOriginalSelection();
 		lockExecutor = null;
 		if (namingExecutor != null) {
 			namingExecutor.abortCleanly();
@@ -3613,6 +3624,9 @@ public final class RerollController {
 			depositor.abortCleanly();
 			depositor = null;
 		}
+		// AFTER the pressers and the naming/depositor aborts: each of them restores
+		// the slot captured later in the run, so restore the run-start slot last
+		LecternRestock.restoreOriginalSelection();
 		// a manual stop can land mid-naming (anvil open) or mid-deposit (chest
 		// open): clear it only when the cursor stack can be returned (the helper
 		// leaves it otherwise, so the server cannot drop it on the next menu open)

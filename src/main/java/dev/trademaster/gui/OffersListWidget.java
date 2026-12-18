@@ -60,16 +60,18 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 	//? if >=26.1 {
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		if (!this.isMouseOver(event.x(), event.y())) return false;
 		for (Row entry : this.children()) {
-			if (entry.mouseClicked(event, doubled)) return true;
+			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
 		}
 		return false;
 	}*/
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
+		if (!this.isMouseOver(mouseX, mouseY)) return false;
 		for (Row entry : this.children()) {
-			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
 		}
 		return false;
 	}
@@ -595,7 +597,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 				int mouseX, int mouseY, float deltaTicks) {
 			// the layout is the only authority on the width: re-raising it to MIN_FIELD
 			// here undid the narrow-row clamp and made the fields overlap
-			field.setWidth(Math.max(10, width));
+			field.setWidth(Math.max(1, width));
 			field.setX(x);
 			McWidget.setY(field, this.y + 3);
 			McRender.pushPose(context);
@@ -674,7 +676,13 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 			if (click.button() != McInput.primaryClickButton()) return false;
-			return handleMouseClicked(click.x(), click.y(), click.button(), doubled);
+			for (EditBox field : fields()) {
+				if (field.isMouseOver(click.x(), click.y()) && field.mouseClicked(click, doubled)) {
+					field.setFocused(true);
+					return true;
+				}
+			}
+			return false;
 		}*/
 		//?} else {
 		@Override
@@ -697,7 +705,10 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		//? if >=26.1 {
 		/*@Override
 		public boolean mouseDragged(MouseButtonEvent drag, double mouseX, double mouseY) {
-			return handleMouseDragged(drag.x(), drag.y(), drag.button(), mouseX, mouseY);
+			for (EditBox field : fields()) {
+				if (field.isFocused() && field.mouseDragged(drag, mouseX, mouseY)) return true;
+			}
+			return false;
 		}*/
 		//?} else {
 		@Override
@@ -924,8 +935,9 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 
 		private boolean handleMouseClicked(double mouseX, double mouseY) {
 			if (mouseY <= this.y || mouseY >= this.y + this.entryHeight - 4) return false;
-			int removeX = this.x + this.entryWidth - 2 - 16;
-			int toggleX = removeX - 2 - 14;
+			int[] layout = this.layout();
+			int removeX = layout[0];
+			int toggleX = layout[1];
 			TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 			GoodSpec existing = config.goodFor(this.id);
 			if (existing == null) return false;
@@ -952,28 +964,74 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			return false;
 		}
 
+		/** Lays out the five fields and the two icon buttons inside the row; returns
+		 * {removeX, toggleX, costAX, costBX, amountX, priceX, countX, costWidth, numWidth, nameWidth}.
+		 * Wide rows keep the historical geometry; narrow rows compress the fields (and
+		 * finally the label) instead of pushing any control left of the row. */
+		private int[] layout() {
+			int left = this.x + 4;
+			int right = this.x + this.entryWidth - 2;
+			int removeX = Math.max(this.x + 2, right - 16);
+			int toggleX = Math.max(this.x + 2, removeX - 2 - 14);
+			int countX = toggleX - FIELD_GAP - NUM_WIDTH;
+			int priceX = countX - FIELD_GAP - NUM_WIDTH;
+			int amountX = priceX - FIELD_GAP - NUM_WIDTH;
+			int costWidth = Math.max(MIN_FIELD, (amountX - FIELD_GAP - left - 56) / 3);
+			int costBX = amountX - FIELD_GAP - costWidth;
+			int costAX = costBX - FIELD_GAP - costWidth;
+			if (costAX < left) {
+				costWidth = Math.max(10, (amountX - FIELD_GAP - left - FIELD_GAP * 2) / 2);
+				costBX = amountX - FIELD_GAP - costWidth;
+				costAX = costBX - FIELD_GAP - costWidth;
+			}
+			if (costAX < left || amountX < left) {
+				// compressed narrow layout: icons stay clamped inside the row, the label
+				// shrinks to zero first, and all five fields share the remaining width
+				int available = Math.max(0, (toggleX - FIELD_GAP) - left);
+				int gapTotal = 4 * FIELD_GAP;
+				int labelWidth;
+				int fieldWidth;
+				int minField = 10;
+				if (available - 56 - FIELD_GAP - gapTotal >= 5 * minField) {
+					labelWidth = 56;
+					fieldWidth = (available - labelWidth - FIELD_GAP - gapTotal) / 5;
+				} else if (available - FIELD_GAP - gapTotal >= 5 * minField) {
+					fieldWidth = (available - FIELD_GAP - gapTotal) / 5;
+					labelWidth = Math.max(0, available - FIELD_GAP - gapTotal - 5 * fieldWidth);
+				} else {
+					labelWidth = 0;
+					fieldWidth = Math.max(0, (available - FIELD_GAP - gapTotal) / 5);
+				}
+				costWidth = fieldWidth;
+				costAX = left + labelWidth + FIELD_GAP;
+				costBX = costAX + fieldWidth + FIELD_GAP;
+				amountX = costBX + fieldWidth + FIELD_GAP;
+				priceX = amountX + fieldWidth + FIELD_GAP;
+				countX = priceX + fieldWidth + FIELD_GAP;
+				return new int[]{removeX, toggleX, costAX, costBX, amountX, priceX, countX,
+						costWidth, fieldWidth, labelWidth};
+			}
+			int nameWidth = Math.max(0, costAX - FIELD_GAP - left);
+			return new int[]{removeX, toggleX, costAX, costBX, amountX, priceX, countX,
+					costWidth, NUM_WIDTH, nameWidth};
+		}
+
 		public void drawRow(McGraphics context, int mouseX, int mouseY, boolean hovered, float deltaTicks) {
 			prepare(context);
 			Font font = Minecraft.getInstance().font;
 			GoodSpec good = TradeMasterConfig.INSTANCE.goodFor(this.id);
 			boolean enabled = good == null || good.enabled();
-			int right = this.x + this.entryWidth - 2;
-			int removeX = right - 16;
-			int toggleX = removeX - 2 - 14;
-			int countX = toggleX - FIELD_GAP - NUM_WIDTH;
-			int priceX = countX - FIELD_GAP - NUM_WIDTH;
-			int amountX = priceX - FIELD_GAP - NUM_WIDTH;
-			int costWidth = Math.max(MIN_FIELD, (amountX - FIELD_GAP - (this.x + 4) - 56) / 3);
-			int costBX = amountX - FIELD_GAP - costWidth;
-			int costAX = costBX - FIELD_GAP - costWidth;
-			if (costAX < this.x + 4) {
-				// a narrow row: shrink the two item fields instead of pushing cost A out
-				// of the row (it used to land at a negative x and overlap the label)
-				costWidth = Math.max(10, (amountX - FIELD_GAP - (this.x + 4) - FIELD_GAP * 2) / 2);
-				costBX = amountX - FIELD_GAP - costWidth;
-				costAX = costBX - FIELD_GAP - costWidth;
-			}
-			int nameWidth = Math.max(0, costAX - FIELD_GAP - (this.x + 4));
+			int[] layout = this.layout();
+			int removeX = layout[0];
+			int toggleX = layout[1];
+			int costAX = layout[2];
+			int costBX = layout[3];
+			int amountX = layout[4];
+			int priceX = layout[5];
+			int countX = layout[6];
+			int costWidth = layout[7];
+			int numWidth = layout[8];
+			int nameWidth = layout[9];
 
 			if (nameWidth >= 8) {
 				if (this.nameCache == null) this.nameCache = EnchantmentNamer.demandDisplayName(this.id);
@@ -992,9 +1050,9 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			context.drawString(font, McText.literal("\u2715"), removeX + 4, this.y + 6, 0xFFFF5555);
 			place(context, this.costAField, costAX, costWidth, mouseX, mouseY, deltaTicks);
 			place(context, this.costBField, costBX, costWidth, mouseX, mouseY, deltaTicks);
-			place(context, this.resultCountField, amountX, NUM_WIDTH, mouseX, mouseY, deltaTicks);
-			place(context, this.priceField, priceX, NUM_WIDTH, mouseX, mouseY, deltaTicks);
-			place(context, this.countField, countX, NUM_WIDTH, mouseX, mouseY, deltaTicks);
+			place(context, this.resultCountField, amountX, numWidth, mouseX, mouseY, deltaTicks);
+			place(context, this.priceField, priceX, numWidth, mouseX, mouseY, deltaTicks);
+			place(context, this.countField, countX, numWidth, mouseX, mouseY, deltaTicks);
 		}
 	}
 

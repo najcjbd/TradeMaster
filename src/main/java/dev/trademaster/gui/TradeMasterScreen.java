@@ -376,7 +376,7 @@ public class TradeMasterScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
 		if (click.button() != McInput.primaryClickButton()) return super.mouseClicked(click, doubled);
-		boolean handled = handleMouseClicked(click.x(), click.y(), click.button(), doubled);
+		boolean handled = handleMouseClicked(click.x(), click.y(), click.button(), click.modifiers(), doubled);
 		if (!handled) handled = dispatchToChildren(click, doubled);
 		if (!handled) handled = activateCurrentList(click, doubled);
 		return handled;
@@ -386,7 +386,7 @@ public class TradeMasterScreen extends Screen {
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
 		if (button != McInput.primaryClickButton()) return super.mouseClicked(mouseX, mouseY, button);
-		boolean handled = handleMouseClicked(mouseX, mouseY, button, false);
+		boolean handled = handleMouseClicked(mouseX, mouseY, button, 0, false);
 		if (!handled) handled = dispatchToChildren(mouseX, mouseY, button);
 		if (!handled) handled = activateCurrentList(mouseX, mouseY, button);
 		return handled;
@@ -447,7 +447,7 @@ public class TradeMasterScreen extends Screen {
 	}
 	//?}
 
-	private boolean handleMouseClicked(double mouseX, double mouseY, int button, boolean doubled) {
+	private boolean handleMouseClicked(double mouseX, double mouseY, int button, int modifiers, boolean doubled) {
 		if (this.enchantmentsList != null) {
 			EnchantmentEntry hit = this.enchantmentsList.entryAt(mouseX, mouseY);
 			for (var entry : this.enchantmentsList.children()) {
@@ -455,8 +455,8 @@ public class TradeMasterScreen extends Screen {
 				// commits on the next render (a background/Reset/Select-All click too)
 				entry.clearDeferCommit();
 				if (entry == hit) {
-					boolean price = McInput.mouseClicked(entry.maxPriceField, mouseX, mouseY, button, doubled);
-					boolean level = McInput.mouseClicked(entry.levelField, mouseX, mouseY, button, doubled);
+					boolean price = McInput.mouseClicked(entry.maxPriceField, mouseX, mouseY, button, modifiers, doubled);
+					boolean level = McInput.mouseClicked(entry.levelField, mouseX, mouseY, button, modifiers, doubled);
 					entry.maxPriceField.setFocused(price);
 					entry.levelField.setFocused(level);
 				} else {
@@ -500,6 +500,16 @@ public class TradeMasterScreen extends Screen {
 		if (this.aliasesList != null) this.aliasesList.flushEdits();
 		if (this.offersList != null) this.offersList.flushEdits();
 		if (this.villagersList != null) this.villagersList.flushEdits();
+	}
+
+	@Override
+	public void onClose() {
+		// ESC / programmatic close returns to the parent (Mod Menu / previous screen)
+		if (this.minecraft != null) {
+			McClient.setScreen(this.minecraft, this.parent);
+		} else {
+			super.onClose();
+		}
 	}
 
 	@Override

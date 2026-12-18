@@ -215,7 +215,12 @@ public final class DetectionHub {
 		// identity check.
 		this.gotEvent = true;
 		if (this.mode == DetectionMode.EVENT) {
-			deliver(eventSnapshot());
+			OfferSnapshot event = eventSnapshot();
+			if (event == null) {
+				fail("event channel produced no merchant");
+				return;
+			}
+			deliver(event);
 		} else {
 			tryDeliverBoth();
 		}

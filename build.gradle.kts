@@ -13,6 +13,33 @@ plugins {
 
 val minecraft = property("deps.minecraft") as String
 
+// Loom 1.15.5 restricts org.lwjgl to Maven Central (MavenCentralLWJGL), but 26.x pins
+// patched "3.4.3-mojang*" LWJGL builds that only Mojang's library repository hosts.
+// Pre-register the same repository name with both Central and Mojang as exclusive
+// sources for org.lwjgl; Loom skips its own single-repo rule when the name already
+// exists, so plain versions come from Central and the patched builds from Mojang.
+val lwjglCentral = repositories.maven {
+    name = "MavenCentralLWJGL"
+    url = uri("https://repo.maven.apache.org/maven2/")
+    content { includeGroup("org.lwjgl") }
+}
+val lwjglMojang = repositories.maven {
+    name = "MojangLWJGL"
+    url = uri("https://libraries.minecraft.net/")
+    content { includeGroup("org.lwjgl") }
+}
+repositories.exclusiveContent {
+    forRepositories(lwjglCentral, lwjglMojang)
+    filter { includeGroup("org.lwjgl") }
+}
+
+// Java floor the generated metadata must declare per game generation.
+val javaFloor = when {
+    minecraft == "1.18.2" || minecraft == "1.19.2" || minecraft == "1.20.1" -> 17
+    minecraft.startsWith("1.21") -> 21
+    else -> 25
+}
+
 fun prop(name: String, consumer: (String) -> Unit) {
     (findProperty(name) as? String?)?.let(consumer)
 }
@@ -53,6 +80,7 @@ modstitch {
         prop("deps.fabric_loader") { replacementProperties.put("fabric_loader_version", it) }
         prop("deps.fabric_api") { replacementProperties.put("fabric_api_version", it.substringBefore('+')) }
         prop("deps.malilib") { replacementProperties.put("malilib_min_version", it) }
+        replacementProperties.put("java_version", javaFloor.toString())
     }
 
     // Fabric Loom (Fabric targets).
@@ -146,6 +174,32 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+}
+
+// Loom 1.15.5's arm64 native processor requests a natives-linux-arm64 artifact for
+// every LWJGL module; Mojang does not publish one for the patched 26.x freetype build,
+// which breaks testRuntimeClasspath resolution on Linux arm64. Unit tests do not load
+// native FreeType, so drop that module from the test runtime only.
+if (minecraft.startsWith("26.")) {
+    configurations.matching { it.name == "testRuntimeClasspath" }.configureEach {
+        exclude(group = "org.lwjgl", module = "lwjgl-freetype")
+    }
+}
+
+// Mixin's compatibilityLevel must match the Java generation of each node (JAVA_17 on
+// 1.18-1.20, JAVA_21 on 1.21.x, JAVA_25 on 26.x); the shared resource file cannot hold
+// three values, so stamp it during resource processing.
+tasks.named("processResources") {
+    doLast {
+        val f = layout.buildDirectory.file("resources/main/trade-master.mixins.json").get().asFile
+        if (f.exists()) {
+            val text = f.readText()
+            val stamped = text.replace(
+                    Regex("\"compatibilityLevel\"\\s*:\\s*\"JAVA_[0-9]+\""),
+                    "\"compatibilityLevel\": \"JAVA_$javaFloor\"")
+            if (stamped != text) f.writeText(stamped)
+        }
+    }
 }
 
 // Fabric Loader 0.16.x (every target <=1.21.8) only understands the classic access-widener

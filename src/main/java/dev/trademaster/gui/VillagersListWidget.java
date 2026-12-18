@@ -48,16 +48,18 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 	//? if >=26.1 {
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		if (!this.isMouseOver(event.x(), event.y())) return false;
 		for (Row entry : this.children()) {
-			if (entry.mouseClicked(event, doubled)) return true;
+			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
 		}
 		return false;
 	}*/
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
+		if (!this.isMouseOver(mouseX, mouseY)) return false;
 		for (Row entry : this.children()) {
-			if (entry.mouseClicked(mouseX, mouseY, button)) return true;
+			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
 		}
 		return false;
 	}
@@ -340,7 +342,7 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 	@Override
 	public boolean charTyped(CharacterEvent input) {
 		if (!input.isAllowedChatCharacter()) return false;
-		return handleCharTyped((char) input.codepoint()) || super.charTyped(input);
+		return handleCharTyped(input.codepoint()) || super.charTyped(input);
 	}
 
 	@Override
@@ -364,7 +366,7 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 	@Override
 	public boolean charTyped(char c, int modifiers) {
 		if (!McInput.isAllowedChatCharacter(c)) return false;
-		return handleCharTyped(c) || super.charTyped(c, modifiers);
+		return handleCharTyped((int) c) || super.charTyped(c, modifiers);
 	}
 	//?}
 
@@ -382,9 +384,9 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 		return false;
 	}
 
-	private boolean handleCharTyped(char c) {
+	private boolean handleCharTyped(int codepoint) {
 		for (Row row : this.children()) {
-			if (row.field.isFocused() && McInput.charTyped(row.field, c, 0)) return true;
+			if (row.field.isFocused() && McInput.charTyped(row.field, codepoint, 0)) return true;
 		}
 		return false;
 	}

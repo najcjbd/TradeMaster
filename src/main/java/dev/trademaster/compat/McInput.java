@@ -37,13 +37,19 @@ public final class McInput {
 		//?}
 	}
 
+	/** Forwards a typed codepoint to {@code target}; keeps non-BMP characters intact
+	 * on 26.1+ instead of truncating them to a char. */
+	public static boolean charTyped(GuiEventListener target, int codepoint, int modifiers) {
+		//? if >=26.1 {
+		/*return target.charTyped(new CharacterEvent(codepoint));*/
+		//?} else {
+		return target.charTyped((char) codepoint, modifiers);
+		//?}
+	}
+
 	/** Forwards a typed character to {@code target}. */
 	public static boolean charTyped(GuiEventListener target, char c, int modifiers) {
-		//? if >=26.1 {
-		/*return target.charTyped(new CharacterEvent((int) c));*/
-		//?} else {
-		return target.charTyped(c, modifiers);
-		//?}
+		return charTyped(target, (int) c, modifiers);
 	}
 
 	/** The primary (left) mouse button for this Minecraft version. 26.3 changed
@@ -61,8 +67,15 @@ public final class McInput {
 	 * for word selection) is dropped on the older branches, whose EditBox tracks the
 	 * double-click itself. */
 	public static boolean mouseClicked(GuiEventListener target, double x, double y, int button, boolean doubled) {
+		return mouseClicked(target, x, y, button, 0, doubled);
+	}
+
+	/** Forwards a mouse click to {@code target}, preserving keyboard modifiers (e.g.
+	 * shift-click selection on 26.1+). */
+	public static boolean mouseClicked(GuiEventListener target, double x, double y, int button, int modifiers,
+			boolean doubled) {
 		//? if >=26.1 {
-		/*return target.mouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0)), doubled);*/
+		/*return target.mouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(button, modifiers)), doubled);*/
 		//?} else {
 		return target.mouseClicked(x, y, button);
 		//?}
@@ -70,8 +83,13 @@ public final class McInput {
 
 	/** Forwards a mouse release to {@code target}. */
 	public static boolean mouseReleased(GuiEventListener target, double x, double y, int button) {
+		return mouseReleased(target, x, y, button, 0);
+	}
+
+	/** Forwards a mouse release to {@code target}, preserving modifiers. */
+	public static boolean mouseReleased(GuiEventListener target, double x, double y, int button, int modifiers) {
 		//? if >=26.1 {
-		/*return target.mouseReleased(new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0)));*/
+		/*return target.mouseReleased(new MouseButtonEvent(x, y, new MouseButtonInfo(button, modifiers)));*/
 		//?} else {
 		return target.mouseReleased(x, y, button);
 		//?}
@@ -80,8 +98,14 @@ public final class McInput {
 	/** Forwards a mouse drag to {@code target}. */
 	public static boolean mouseDragged(GuiEventListener target, double x, double y, int button,
 			double dragX, double dragY) {
+		return mouseDragged(target, x, y, button, 0, dragX, dragY);
+	}
+
+	/** Forwards a mouse drag to {@code target}, preserving modifiers. */
+	public static boolean mouseDragged(GuiEventListener target, double x, double y, int button, int modifiers,
+			double dragX, double dragY) {
 		//? if >=26.1 {
-		/*return target.mouseDragged(new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0)), dragX, dragY);*/
+		/*return target.mouseDragged(new MouseButtonEvent(x, y, new MouseButtonInfo(button, modifiers)), dragX, dragY);*/
 		//?} else {
 		return target.mouseDragged(x, y, button, dragX, dragY);
 		//?}

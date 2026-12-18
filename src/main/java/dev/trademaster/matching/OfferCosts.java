@@ -71,6 +71,18 @@ public final class OfferCosts {
 		return slots;
 	}
 
+	/** Cost slots for AFFORDABILITY / MATERIAL checks: slot 0 is always the stack the
+	 * server actually charges (including demand/cure adjustments), independent of the
+	 * matching price-basis option. */
+	public static List<ItemStack> chargedSlots(MerchantOffer offer) {
+		List<ItemStack> slots = new ArrayList<>(slots(offer));
+		if (!slots.isEmpty()) {
+			ItemStack charged = offer.getCostA();
+			if (!charged.isEmpty()) slots.set(0, charged);
+		}
+		return slots;
+	}
+
 	/** Declared ItemCost / Optional&lt;ItemCost&gt; fields, in declaration order, walking
 	 * the whole class hierarchy: a mod that extends the trade object may add slots, and
 	 * the parent's slots must come FIRST or the extra ones would be read as slot 1. */

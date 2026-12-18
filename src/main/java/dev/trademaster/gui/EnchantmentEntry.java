@@ -453,8 +453,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 	//? if >=26.1 {
 	/*@Override
 	public boolean mouseReleased(MouseButtonEvent click) {
-		return McInput.mouseReleased(this.maxPriceField, click.x(), click.y(), click.button())
-				|| McInput.mouseReleased(this.levelField, click.x(), click.y(), click.button());
+		return this.maxPriceField.mouseReleased(click) || this.levelField.mouseReleased(click);
 	}*/
 	//?} else {
 	@Override
@@ -467,7 +466,9 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 	//? if >=26.1 {
 	/*@Override
 	public boolean mouseDragged(MouseButtonEvent drag, double mouseX, double mouseY) {
-		return handleMouseDragged(drag.x(), drag.y(), drag.button(), mouseX, mouseY);
+		if (this.maxPriceField.isFocused()) return this.maxPriceField.mouseDragged(drag, mouseX, mouseY);
+		if (this.levelField.isFocused()) return this.levelField.mouseDragged(drag, mouseX, mouseY);
+		return false;
 	}*/
 	//?} else {
 	@Override
