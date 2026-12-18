@@ -375,7 +375,7 @@ public class TradeMasterScreen extends Screen {
 	/*@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
-		if (click.button() != 0) return super.mouseClicked(click, doubled);
+		if (click.button() != McInput.primaryClickButton()) return super.mouseClicked(click, doubled);
 		boolean handled = handleMouseClicked(click.x(), click.y(), click.button(), doubled);
 		if (!handled) handled = dispatchToChildren(click, doubled);
 		if (!handled) handled = activateCurrentList(click, doubled);
@@ -385,7 +385,7 @@ public class TradeMasterScreen extends Screen {
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
-		if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+		if (button != McInput.primaryClickButton()) return super.mouseClicked(mouseX, mouseY, button);
 		boolean handled = handleMouseClicked(mouseX, mouseY, button, false);
 		if (!handled) handled = dispatchToChildren(mouseX, mouseY, button);
 		if (!handled) handled = activateCurrentList(mouseX, mouseY, button);

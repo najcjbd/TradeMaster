@@ -46,6 +46,17 @@ public final class McInput {
 		//?}
 	}
 
+	/** The primary (left) mouse button for this Minecraft version. 26.3 changed
+	 * {@code AbstractWidget.isValidClickButton} to accept button 1 instead of 0
+	 * (touch launchers and desktop left clicks both arrive as 1 there). */
+	public static int primaryClickButton() {
+		//? if >=26.3 {
+		/*return 1;*/
+		//?} else {
+		return 0;
+		//?}
+	}
+
 	/** Forwards a mouse click to {@code target}. {@code doubled} (26.1+: a double-click
 	 * for word selection) is dropped on the older branches, whose EditBox tracks the
 	 * double-click itself. */

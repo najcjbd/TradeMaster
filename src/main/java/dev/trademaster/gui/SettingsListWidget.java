@@ -471,7 +471,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	/*@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		// right-click is not an edit gesture: do not reconcile/blur/commit drafts
-		if (click.button() != 0) return super.mouseClicked(click, doubled);
+		if (click.button() != McInput.primaryClickButton()) return super.mouseClicked(click, doubled);
 		reconcileRowsNotUnderPointer(click.x(), click.y());
 		boolean handled;
 		this.suppressFocusClear = true;
@@ -486,7 +486,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		// right-click is not an edit gesture: do not reconcile/blur/commit drafts
-		if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+		if (button != McInput.primaryClickButton()) return super.mouseClicked(mouseX, mouseY, button);
 		// Commit the rows the pointer is NOT on BEFORE super runs: a click on [Remove]
 		// deletes a chest inside super.mouseClicked, which shifts the rows after it —
 		// their originalPos guard would then silently discard an in-flight draft.
@@ -742,7 +742,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (click.x() > this.x && click.x() < this.x + this.entryWidth && click.y() > this.y && click.y() < this.y + this.entryHeight - 4) {
 				boolean before = this.getter.get();
 				this.setter.accept(!before);
@@ -756,7 +756,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (mouseX > this.x && mouseX < this.x + this.entryWidth && mouseY > this.y && mouseY < this.y + this.entryHeight - 4) {
 				boolean before = this.getter.get();
 				this.setter.accept(!before);
@@ -877,7 +877,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (click.x() > this.x && click.x() < this.x + this.entryWidth && click.y() > this.y && click.y() < this.y + this.entryHeight - 4) {
 				boolean forward = click.x() > this.x + this.entryWidth / 2.0;
 				this.setter.accept(forward);
@@ -889,7 +889,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (mouseX > this.x && mouseX < this.x + this.entryWidth && mouseY > this.y && mouseY < this.y + this.entryHeight - 4) {
 				boolean forward = mouseX > this.x + this.entryWidth / 2.0;
 				this.setter.accept(forward);
@@ -923,7 +923,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (click.x() > this.x && click.x() < this.x + this.entryWidth && click.y() > this.y && click.y() < this.y + this.entryHeight - 4) {
 				int delta = click.x() > this.x + this.entryWidth / 2.0 ? 1 : -1;
 				int before = this.getter.get();
@@ -937,7 +937,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (mouseX > this.x && mouseX < this.x + this.entryWidth && mouseY > this.y && mouseY < this.y + this.entryHeight - 4) {
 				int delta = mouseX > this.x + this.entryWidth / 2.0 ? 1 : -1;
 				int before = this.getter.get();
@@ -1008,7 +1008,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (this.field.mouseClicked(click, doubled)) {
 				this.field.setFocused(true);
 				return true;
@@ -1018,7 +1018,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (McInput.mouseClicked(this.field, mouseX, mouseY, button, false)) {
 				this.field.setFocused(true);
 				return true;
@@ -1169,7 +1169,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (this.field.mouseClicked(click, doubled)) {
 				this.field.setFocused(true);
 				return true;
@@ -1194,7 +1194,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (McInput.mouseClicked(this.field, mouseX, mouseY, button, false)) {
 				this.field.setFocused(true);
 				return true;
@@ -1393,7 +1393,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (this.field.mouseClicked(click, doubled)) {
 				this.field.setFocused(true);
 				return true;
@@ -1403,7 +1403,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (McInput.mouseClicked(this.field, mouseX, mouseY, button, false)) {
 				this.field.setFocused(true);
 				return true;
@@ -1567,7 +1567,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (this.field.mouseClicked(click, doubled)) {
 				this.field.setFocused(true);
 				return true;
@@ -1577,7 +1577,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (McInput.mouseClicked(this.field, mouseX, mouseY, button, false)) {
 				this.field.setFocused(true);
 				return true;
@@ -1706,7 +1706,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (this.field.mouseClicked(click, doubled)) {
 				this.field.setFocused(true);
 				return true;
@@ -1716,7 +1716,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (McInput.mouseClicked(this.field, mouseX, mouseY, button, false)) {
 				this.field.setFocused(true);
 				return true;
@@ -1901,7 +1901,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (this.removed) return false;
 			if (this.field.mouseClicked(click, doubled)) {
 				this.field.setFocused(true);
@@ -1932,7 +1932,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (this.removed) return false;
 			if (McInput.mouseClicked(this.field, mouseX, mouseY, button, false)) {
 				this.field.setFocused(true);
@@ -2047,7 +2047,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			if (click.x() > this.x && click.x() < this.x + this.entryWidth && click.y() > this.y && click.y() < this.y + this.entryHeight - 4) {
 				// the action itself may refuse (the picker rejects while a run is
 				// active): only sound when it actually ran, like BoolRow does
@@ -2061,7 +2061,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			if (mouseX > this.x && mouseX < this.x + this.entryWidth && mouseY > this.y && mouseY < this.y + this.entryHeight - 4) {
 				// the action itself may refuse (the picker rejects while a run is
 				// active): only sound when it actually ran, like BoolRow does

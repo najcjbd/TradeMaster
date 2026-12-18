@@ -398,13 +398,13 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 	//? if >=26.1 {
 	/*@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-		if (click.button() != 0) return false;
+		if (click.button() != McInput.primaryClickButton()) return false;
 		return handleMouseClicked(click.x(), click.y());
 	}*/
 	//?} else {
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (button != 0) return false;
+		if (button != McInput.primaryClickButton()) return false;
 		return handleMouseClicked(mouseX, mouseY);
 	}
 	//?}

@@ -401,7 +401,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 	@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		// right-click is not an edit gesture: do not reconcile/blur/commit drafts
-		if (click.button() != 0) return super.mouseClicked(click, doubled);
+		if (click.button() != McInput.primaryClickButton()) return super.mouseClicked(click, doubled);
 		if (this.airField.isMouseOver(click.x(), click.y())) {
 			// a deliberate focus change commits the drafts the air-field click leaves
 			for (Row row : this.children()) {
@@ -465,7 +465,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		// right-click is not an edit gesture: do not reconcile/blur/commit drafts
-		if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+		if (button != McInput.primaryClickButton()) return super.mouseClicked(mouseX, mouseY, button);
 		// the air field lives in the fixed header, outside the rows, so this list owns
 		// its clicks (an EditBox does not take focus on its own). Handle the air field
 		// FIRST: its band can overlap a stale row rect (rows are drawn by last-frame
@@ -673,13 +673,13 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			return handleMouseClicked(click.x(), click.y(), click.button(), doubled);
 		}*/
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			return handleMouseClicked(mouseX, mouseY, button, false);
 		}
 		//?}
@@ -911,13 +911,13 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			return super.mouseClicked(click, doubled) || handleMouseClicked(click.x(), click.y());
 		}*/
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			return super.mouseClicked(mouseX, mouseY, button) || handleMouseClicked(mouseX, mouseY);
 		}
 		//?}
@@ -1273,13 +1273,13 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		//? if >=26.1 {
 		/*@Override
 		public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-			if (click.button() != 0) return false;
+			if (click.button() != McInput.primaryClickButton()) return false;
 			return super.mouseClicked(click, doubled) || handleMouseClicked(click.x(), click.y());
 		}*/
 		//?} else {
 		@Override
 		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button != 0) return false;
+			if (button != McInput.primaryClickButton()) return false;
 			return super.mouseClicked(mouseX, mouseY, button) || handleMouseClicked(mouseX, mouseY);
 		}
 		//?}
