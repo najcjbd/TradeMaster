@@ -1,5 +1,6 @@
 package dev.trademaster.gui;
 
+import dev.trademaster.compat.McEditBox;
 //? if >=26.1 {
 /*import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -47,21 +48,43 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
 		if (!this.isMouseOver(event.x(), event.y())) return false;
-		for (AliasRow entry : this.children()) {
-			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+		blurFieldsOutside(event.x(), event.y());
+		this.suppressFocusClear = true;
+		try {
+			for (AliasRow entry : this.children()) {
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
 		}
-		return false;
 	}*/
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
 		if (!this.isMouseOver(mouseX, mouseY)) return false;
-		for (AliasRow entry : this.children()) {
-			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+		blurFieldsOutside(mouseX, mouseY);
+		this.suppressFocusClear = true;
+		try {
+			for (AliasRow entry : this.children()) {
+				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
 		}
-		return false;
 	}
 	//?}
+
+	@Override
+	public void blurFieldsOutside(double mouseX, double mouseY) {
+		for (AliasRow row : this.children()) {
+			if (!row.field.isMouseOver(mouseX, mouseY)) {
+				row.field.setFocused(false);
+				row.applyDraft();
+			}
+		}
+	}
 
 
 	/** The list's left edge: 1.20.1 exposes protected x0/y0; 1.20.2+ inherits
@@ -415,7 +438,7 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 			this.translationKey = "enchantment." + id.getNamespace() + "." + id.getPath();
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14, McText.literal("alias"));
 			this.field.setMaxLength(1_000_000);
-			this.field.setValue(TradeMasterConfig.INSTANCE.customEnchantNames.getOrDefault(id, ""));
+			McEditBox.setValue(this.field, TradeMasterConfig.INSTANCE.customEnchantNames.getOrDefault(id, ""));
 			this.field.setResponder(text -> {
 				this.conflictKey = null;
 				if (text.trim().isEmpty()) {
@@ -435,7 +458,7 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 				this.dirty = false;
 				// setValue fires the responder, which would set pendingClear again:
 				// clear the flag AFTER the text so the row does not stay "pending"
-				this.field.setValue("");
+				McEditBox.setValue(this.field, "");
 				this.pendingClear = false;
 				boolean removed = config.customEnchantNames.remove(this.id) != null;
 				if (removed) config.save();
@@ -466,7 +489,7 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 			this.conflictKey = null;
 			// setValue always fires the responder (which would set dirty again): re-sync
 			// the text first and clear the flag last
-			if (!this.field.getValue().equals(value)) this.field.setValue(value);
+			if (!this.field.getValue().equals(value)) McEditBox.setValue(this.field, value);
 			this.dirty = false;
 			return changed;
 		}

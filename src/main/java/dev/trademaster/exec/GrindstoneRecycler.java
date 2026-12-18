@@ -94,6 +94,13 @@ public class GrindstoneRecycler implements BookDisposal {
 	private int placeSlot = -1;
 	private int preEnchanted = 0;
 	private int prePlain = 0;
+	/** Stacked books need one split into the input: QUICK_MOVE moves the whole stack and
+	 * the grindstone refuses any input slot whose count is > 1. */
+	private boolean splitPlace = false;
+	private int splitOriginalCount = 0;
+	private int splitAttempts = 0;
+	private int splitTick = 0;
+	private ItemStack splitBook = ItemStack.EMPTY;
 	/** Menu slot of the book currently being pushed into a chest; -1 = not started. */
 	private int stashSlot = -1;
 	/** containerId of the chest menu stashSlot belongs to: a different menu with the
@@ -287,7 +294,7 @@ public class GrindstoneRecycler implements BookDisposal {
 				int enchantedBooks = Preconditions.countItem(player, Items.ENCHANTED_BOOK);
 				if (enchantedBooks == 0) {
 					Interactions.closeMenuSafely(player);
-					undoOffhandStage(player);
+					if (!undoOffhandStage(player)) deferStagedUndo(player);
 					restoreHotbarSelection(player);
 					return StepResult.DONE;
 				}
@@ -310,8 +317,19 @@ public class GrindstoneRecycler implements BookDisposal {
 					this.placeSlot = grindable.index;
 					this.preEnchanted = enchantedBooks;
 					this.prePlain = Preconditions.countItem(player, Items.BOOK);
-					McClicks.click(mc.gameMode, player.containerMenu.containerId,
-							grindable.index, 0, McClicks.Click.QUICK_MOVE, player);
+					this.splitBook = grindable.getItem().copy();
+					this.splitOriginalCount = grindable.getItem().getCount();
+					this.splitPlace = this.splitOriginalCount > 1;
+					this.splitAttempts = 0;
+					this.splitTick = 0;
+					if (!this.splitPlace) {
+						McClicks.click(mc.gameMode, player.containerMenu.containerId,
+								grindable.index, 0, McClicks.Click.QUICK_MOVE, player);
+					} else if (!player.containerMenu.getCarried().isEmpty()) {
+						// splitting uses right-click pickup/place: a carried stack would
+						// merge into (or swap with) the book slot
+						return fail(player, "trademaster.message.cursor_full");
+					}
 					this.waitTicks = 0;
 					this.state = State.PLACE;
 					return StepResult.RUNNING;
@@ -362,6 +380,9 @@ public class GrindstoneRecycler implements BookDisposal {
 			case PLACE -> {
 				if (!ownsGrindstone(player)) {
 					return toGrindstone(player);
+				}
+				if (this.splitPlace) {
+					return tickSplitPlace(mc, player);
 				}
 				boolean placed = false;
 				for (int i = 0; i < 2; i++) {
@@ -882,7 +903,7 @@ public class GrindstoneRecycler implements BookDisposal {
 		// the helper closes only when the server can return the cursor stack; with a
 		// full inventory the menu is left for the player instead of dropping the item
 		Interactions.closeMenuSafely(player);
-		undoOffhandStage(player);
+		if (!undoOffhandStage(player)) deferStagedUndo(player);
 		restoreHotbarSelection(player);
 	}
 
@@ -923,6 +944,14 @@ public class GrindstoneRecycler implements BookDisposal {
 		return true;
 	}
 
+	private void deferStagedUndo(net.minecraft.client.player.LocalPlayer player) {
+		if (this.stagedHotbarSlot < 0 || this.stagedBook.isEmpty() || this.stagedDisplaced.isEmpty()) return;
+		OffhandStageUndo.defer(player, this.stagedHotbarSlot, this.stagedBook, this.stagedDisplaced, true);
+		this.stagedHotbarSlot = -1;
+		this.stagedDisplaced = ItemStack.EMPTY;
+		this.stagedBook = ItemStack.EMPTY;
+	}
+
 	private StepResult beginChestStash(net.minecraft.client.player.LocalPlayer player) {
 		if (player.containerMenu != player.inventoryMenu) Interactions.closeMenuSafely(player);
 		this.chestIndex = 0;
@@ -959,14 +988,82 @@ public class GrindstoneRecycler implements BookDisposal {
 		return StepResult.RUNNING;
 	}
 
+	/** Splits exactly one enchanted book from a stacked source slot into the input:
+	 * right-click pickup half, right-click place one in the empty input, then return
+	 * the carried remainder to the source slot. Each click is spaced out to let the
+	 * container state id survive a server round trip (same pattern as the namer). */
+	private StepResult tickSplitPlace(Minecraft mc, net.minecraft.client.player.LocalPlayer player) {
+		if (!(player.containerMenu instanceof GrindstoneMenu menu)) {
+			return toGrindstone(player);
+		}
+		this.splitTick++;
+		if (this.splitTick == 1) {
+			pick(mc, player, this.placeSlot, 1);
+		} else if (this.splitTick == 4) {
+			if (menu.getCarried().is(Items.ENCHANTED_BOOK)
+					&& menu.slots.get(0).getItem().isEmpty()
+					&& menu.slots.get(1).getItem().isEmpty()) {
+				pick(mc, player, 0, 1);
+			}
+		} else if (this.splitTick == 7) {
+			ItemStack carried = menu.getCarried();
+			if (!carried.isEmpty()) {
+				if (!McItem.sameItemSameComponents(carried, this.splitBook)) {
+					return fail(player, "trademaster.message.grind_place_failed");
+				}
+				pick(mc, player, this.placeSlot, 0);
+			}
+		} else if (this.splitTick >= 12) {
+			if (splitPlaced(menu)) {
+				this.splitPlace = false;
+				this.waitTicks = 0;
+				this.state = State.RESULT;
+				return StepResult.RUNNING;
+			}
+			if (splitStateClean(menu) && this.splitAttempts < 2) {
+				this.splitAttempts++;
+				this.splitTick = -2; // give the correction a couple of ticks before retrying
+				return StepResult.RUNNING;
+			}
+			return fail(player, "trademaster.message.grind_place_failed");
+		}
+		return StepResult.RUNNING;
+	}
+
+	/** One split book sits in the input and the source lost exactly one book. */
+	private boolean splitPlaced(GrindstoneMenu menu) {
+		ItemStack in0 = menu.slots.get(0).getItem();
+		ItemStack in1 = menu.slots.get(1).getItem();
+		if (!in0.is(Items.ENCHANTED_BOOK) || in0.getCount() != 1 || !in1.isEmpty()) return false;
+		if (!menu.getCarried().isEmpty()) return false;
+		int remaining = this.splitOriginalCount - 1;
+		ItemStack source = menu.slots.get(this.placeSlot).getItem();
+		if (remaining <= 0) return source.isEmpty();
+		return source.getCount() == remaining && McItem.sameItemSameComponents(source, this.splitBook);
+	}
+
+	/** The split had no visible effect: a clean retry cannot duplicate or lose a book. */
+	private boolean splitStateClean(GrindstoneMenu menu) {
+		if (!menu.getCarried().isEmpty()) return false;
+		if (!menu.slots.get(0).getItem().isEmpty() || !menu.slots.get(1).getItem().isEmpty()) return false;
+		ItemStack source = menu.slots.get(this.placeSlot).getItem();
+		return source.getCount() == this.splitOriginalCount && McItem.sameItemSameComponents(source, this.splitBook);
+	}
+
+	private static void pick(Minecraft mc, net.minecraft.client.player.LocalPlayer player, int slot, int button) {
+		McClicks.click(mc.gameMode, player.containerMenu.containerId, slot, button,
+				McClicks.Click.PICKUP, player);
+	}
+
 	private StepResult fail(net.minecraft.client.player.LocalPlayer player, String key) {
 		// best effort: return the occupant of an occupied drop destination while the
 		// inventory menu is still open
 		tryUnstageOnExit(player);
 		if (player.containerMenu != player.inventoryMenu) Interactions.closeMenuSafely(player);
 		// best effort: if the staging swap's sync has arrived, put the displaced item
-		// back before the run stops (a still-stale client leaves it for the player)
-		undoOffhandStage(player);
+		// back before the run stops; a swap still in flight is finished by the deferred
+		// undo once the server answers
+		if (!undoOffhandStage(player)) deferStagedUndo(player);
 		restoreHotbarSelection(player);
 		return StepResult.failed(McText.translatable(key));
 	}

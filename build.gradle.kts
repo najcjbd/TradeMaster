@@ -176,13 +176,23 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }
 
-// Loom 1.15.5's arm64 native processor requests a natives-linux-arm64 artifact for
-// every LWJGL module; Mojang does not publish one for the patched 26.x freetype build,
-// which breaks testRuntimeClasspath resolution on Linux arm64. Unit tests do not load
-// native FreeType, so drop that module from the test runtime only.
+// Loom's arm64 native processor requests a natives-linux-arm64 artifact for every
+// LWJGL module; Mojang does not publish one for the patched 26.x freetype build,
+// which breaks runtime/test/gametest classpaths on Linux arm64. Substitute the plain
+// LWJGL FreeType build (same version line, has the arm64 native) for those dev
+// runtimes only; the shipped mod bundles no LWJGL and desktop targets are unaffected.
 if (minecraft.startsWith("26.")) {
-    configurations.matching { it.name == "testRuntimeClasspath" }.configureEach {
-        exclude(group = "org.lwjgl", module = "lwjgl-freetype")
+    val plainFreetypeVersion = if (minecraft == "26.3") "3.4.3" else "3.4.1"
+    configurations.matching {
+        it.name == "runtimeClasspath" || it.name == "testRuntimeClasspath" || it.name == "gametestRuntimeClasspath"
+    }.configureEach {
+        if (System.getProperty("os.name").lowercase().contains("linux")
+                && System.getProperty("os.arch") in listOf("aarch64", "arm64")) {
+            resolutionStrategy.dependencySubstitution {
+                substitute(module("org.lwjgl:lwjgl-freetype"))
+                    .using(module("org.lwjgl:lwjgl-freetype:$plainFreetypeVersion"))
+            }
+        }
     }
 }
 
@@ -191,6 +201,15 @@ if (minecraft.startsWith("26.")) {
 // three values, so stamp it during resource processing.
 tasks.named("processResources") {
     doLast {
+        // 1.18.2 has no ClientLevel.getBlockStatePredictionHandler: its access widener
+        // entry would be an unresolved member (Loom leaves the name/return type unmapped)
+        if (minecraft == "1.18.2") {
+            val aw = layout.buildDirectory.file("resources/main/trade-master.accesswidener").get().asFile
+            if (aw.exists()) {
+                val lines = aw.readLines().filterNot { it.contains("getBlockStatePredictionHandler") }
+                aw.writeText(lines.joinToString("\n") + "\n")
+            }
+        }
         val f = layout.buildDirectory.file("resources/main/trade-master.mixins.json").get().asFile
         if (f.exists()) {
             val text = f.readText()
@@ -242,7 +261,12 @@ if (modstitch.isLoom && nodeLoaderVersion != null && nodeLoaderVersion.startsWit
                         out.extra = entry.extra
                         zout.putNextEntry(out)
                         if (entry.name == "trade-master.accesswidener") {
-                            val text = String(data, Charsets.UTF_8)
+                            var text = String(data, Charsets.UTF_8)
+                            if (minecraft == "1.18.2") {
+                                text = text.lines()
+                                        .filterNot { it.contains("getBlockStatePredictionHandler") }
+                                        .joinToString("\n") + "\n"
+                            }
                             zout.write(text.replaceFirst(Regex("^classTweaker\\s+v1\\s+"), "accessWidener v2 ")
                                     .toByteArray(Charsets.UTF_8))
                         } else {

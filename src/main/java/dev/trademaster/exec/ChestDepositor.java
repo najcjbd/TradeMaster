@@ -411,9 +411,11 @@ public class ChestDepositor implements BookDisposal {
 					// change can never resolve itself)
 					boolean lateSyncPossible = McItem.sameItemSameComponents(
 							player.getOffhandItem(), this.stagedBook);
-					if (!undoOffhandStage(player) && lateSyncPossible
-							&& this.undoGraceTicks++ < 20) {
-						return StepResult.RUNNING;
+					if (!undoOffhandStage(player)) {
+						if (lateSyncPossible && this.undoGraceTicks++ < 20) {
+							return StepResult.RUNNING;
+						}
+						deferStagedUndo(player);
 					}
 					restoreHotbarSelection(player);
 					return StepResult.DONE;
@@ -430,7 +432,7 @@ public class ChestDepositor implements BookDisposal {
 					// nothing left to drop: the offhand is deliberately not a drop
 					// target (it has no selected slot to drop from), so finishing here
 					// is correct — aiming at a stale slot used to loop until the timeout
-					undoOffhandStage(player);
+					if (!undoOffhandStage(player)) deferStagedUndo(player);
 					restoreHotbarSelection(player);
 					return StepResult.DONE;
 				}
@@ -676,7 +678,7 @@ public class ChestDepositor implements BookDisposal {
 		// the helper closes only when the server can return the cursor stack; with a
 		// full inventory the menu is left for the player instead of dropping the item
 		Interactions.closeMenuSafely(player);
-		undoOffhandStage(player);
+		if (!undoOffhandStage(player)) deferStagedUndo(player);
 		restoreHotbarSelection(player);
 	}
 
@@ -718,6 +720,16 @@ public class ChestDepositor implements BookDisposal {
 				ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND,
 				BlockPos.ZERO, Direction.DOWN));
 		return true;
+	}
+
+	/** Hands an un-reversible staging record to the tick-driven deferred undo: the raw
+	 * swap may still be in flight, so its sync can arrive after this object is dropped. */
+	private void deferStagedUndo(LocalPlayer player) {
+		if (this.stagedHotbarSlot < 0 || this.stagedBook.isEmpty() || this.stagedDisplaced.isEmpty()) return;
+		OffhandStageUndo.defer(player, this.stagedHotbarSlot, this.stagedBook, this.stagedDisplaced, false);
+		this.stagedHotbarSlot = -1;
+		this.stagedDisplaced = ItemStack.EMPTY;
+		this.stagedBook = ItemStack.EMPTY;
 	}
 
 	/** Forgets the drop staging (the stack itself is where the server put it). */
@@ -768,15 +780,25 @@ public class ChestDepositor implements BookDisposal {
 
 	/** One pass over the open container's player slots: first disposable slot + total. */
 	private BookScan scanBooks(LocalPlayer player) {
-		Slot first = null;
+		Slot firstBook = null;
+		Slot bestGood = null;
+		int bestGoodCount = -1;
 		int count = 0;
 		for (Slot slot : player.containerMenu.slots) {
-			if (isMainInventorySlot(player, slot) && disposable(slot.getItem())) {
-				if (first == null) first = slot;
-				count++;
+			ItemStack stack = slot.getItem();
+			if (!isMainInventorySlot(player, slot) || !disposable(stack)) continue;
+			count++;
+			// books are always disposable when this pass handles books, so take them
+			// first; for allowance-limited goods prefer the largest stack so a small
+			// player-owned stack cannot eat the allowance and strand a larger produced one
+			if (!this.goodsOnly && stack.is(Items.ENCHANTED_BOOK)) {
+				if (firstBook == null) firstBook = slot;
+			} else if (stack.getCount() > bestGoodCount) {
+				bestGood = slot;
+				bestGoodCount = stack.getCount();
 			}
 		}
-		return new BookScan(first, count);
+		return new BookScan(firstBook != null ? firstBook : bestGood, count);
 	}
 
 	/** What this pass may take out of the inventory: enchanted books (unless this pass
@@ -882,15 +904,24 @@ public class ChestDepositor implements BookDisposal {
 	 * sits in the hotbar needs no staging swap at all (so there is no prediction to get
 	 * wrong). The offhand (menu 45) is skipped: it has no selected slot to drop from. */
 	private @Nullable Slot findDroppableSlot(LocalPlayer player) {
-		// hotbar first (menu 36-44), then the main inventory (menu 9-35)
+		// prefer the largest droppable stack (so it fits the remaining allowance before a
+		// smaller player-owned stack spends it); ties go to the hotbar (no staging swap)
+		Slot best = null;
+		int bestCount = -1;
+		boolean bestHotbar = false;
 		for (Slot slot : player.containerMenu.slots) {
-			if (slot.index >= 36 && slot.index <= 44
-					&& isMainInventorySlot(player, slot) && droppable(slot.getItem())) return slot;
+			if (!isMainInventorySlot(player, slot)) continue;
+			ItemStack stack = slot.getItem();
+			if (!droppable(stack)) continue;
+			int count = stack.getCount();
+			boolean hotbar = slot.index >= 36 && slot.index <= 44;
+			if (best == null || count > bestCount || (count == bestCount && hotbar && !bestHotbar)) {
+				best = slot;
+				bestCount = count;
+				bestHotbar = hotbar;
+			}
 		}
-		for (Slot slot : player.containerMenu.slots) {
-			if (slot.index < 36 && isMainInventorySlot(player, slot) && droppable(slot.getItem())) return slot;
-		}
-		return null;
+		return best;
 	}
 
 	private static void selectEmptyHotbarSlot(LocalPlayer player) {

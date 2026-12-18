@@ -30,6 +30,7 @@
     "malilib": ">=${malilib_min_version}"
   },
   "suggests": {
-    "modmenu": "*"
+    "modmenu": "*",
+    "clientcommands": "*"
   }
 }

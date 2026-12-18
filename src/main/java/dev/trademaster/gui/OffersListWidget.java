@@ -1,5 +1,6 @@
 package dev.trademaster.gui;
 
+import dev.trademaster.compat.McEditBox;
 //? if >=26.1 {
 /*import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -61,21 +62,62 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
 		if (!this.isMouseOver(event.x(), event.y())) return false;
-		for (Row entry : this.children()) {
-			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+		blurFieldsOutside(event.x(), event.y());
+		if (this.airField.isMouseOver(event.x(), event.y())) {
+			this.airField.setFocused(true);
+			return this.airField.mouseClicked(event, doubled);
 		}
-		return false;
+		this.suppressFocusClear = true;
+		try {
+			for (Row entry : this.children()) {
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
+		}
 	}*/
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
 		if (!this.isMouseOver(mouseX, mouseY)) return false;
-		for (Row entry : this.children()) {
-			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+		blurFieldsOutside(mouseX, mouseY);
+		if (this.airField.isMouseOver(mouseX, mouseY)) {
+			this.airField.setFocused(true);
+			return McInput.mouseClicked(this.airField, mouseX, mouseY, button, false);
 		}
-		return false;
+		this.suppressFocusClear = true;
+		try {
+			for (Row entry : this.children()) {
+				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
+		}
 	}
 	//?}
+
+	@Override
+	public void blurFieldsOutside(double mouseX, double mouseY) {
+		if (this.airField.isMouseOver(mouseX, mouseY)) {
+			for (Row row : this.children()) {
+				for (EditBox field : row.fields()) field.setFocused(false);
+				row.commit();
+			}
+			return;
+		}
+		for (Row row : this.children()) {
+			boolean onField = false;
+			for (EditBox field : row.fields()) {
+				if (field.isMouseOver(mouseX, mouseY)) onField = true;
+				else field.setFocused(false);
+			}
+			if (!onField) row.commit();
+		}
+		this.applyAirField();
+		this.airField.setFocused(false);
+	}
 
 
 	/** The list's left edge: 1.20.1 exposes protected x0/y0; 1.20.2+ inherits
@@ -166,7 +208,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		// silently truncated when the field is seeded (or on the next commit)
 		String joinedAir = String.join(", ", TradeMasterConfig.INSTANCE.airItems);
 		this.airField.setMaxLength(1_000_000);
-		this.airField.setValue(joinedAir);
+		McEditBox.setValue(this.airField, joinedAir);
 		for (var entry : TradeMasterConfig.INSTANCE.enchantments.entrySet()) {
 			this.addEntry(new OfferRow(entry.getKey()));
 		}
@@ -325,7 +367,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			message(McText.translatable("trademaster.offers.air_too_many",
 					TradeMasterConfig.MAX_AIR_ITEMS).withStyle(net.minecraft.ChatFormatting.RED));
 			String stored = String.join(", ", config.airItems);
-			if (!this.airField.getValue().equals(stored)) this.airField.setValue(stored);
+			if (!this.airField.getValue().equals(stored)) McEditBox.setValue(this.airField, stored);
 			return;
 		}
 		// only write when the model actually changes: this runs on every left click
@@ -339,7 +381,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		// leave only one spare character (which would truncate a paste)
 		this.airField.setMaxLength(1_000_000);
 		// do not reset the caret/selection when the text is already current
-		if (!this.airField.getValue().equals(joined)) this.airField.setValue(joined);
+		if (!this.airField.getValue().equals(joined)) McEditBox.setValue(this.airField, joined);
 		if (rejected) {
 			message(McText.translatable("trademaster.offers.air_rejected").withStyle(net.minecraft.ChatFormatting.RED));
 		}
@@ -501,6 +543,20 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		} finally {
 			this.suppressFocusClear = false;
 		}
+	}
+	//?}
+
+	//? if >=26.1 {
+	/*@Override
+	public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent drag, double mouseX, double mouseY) {
+		if (this.airField.isFocused()) return this.airField.mouseDragged(drag, mouseX, mouseY);
+		return super.mouseDragged(drag, mouseX, mouseY);
+	}*/
+	//?} else {
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		if (this.airField.isFocused()) return McInput.mouseDragged(this.airField, mouseX, mouseY, button, dragX, dragY);
+		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 	}
 	//?}
 
@@ -667,7 +723,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		protected static EditBox field(String name, String value) {
 			EditBox box = new EditBox(Minecraft.getInstance().font, 0, 0, 40, 14, McText.literal(name));
 			box.setMaxLength(128);
-			box.setValue(value);
+			McEditBox.setValue(box, value);
 			box.setResponder(text -> {});
 			return box;
 		}
@@ -1094,7 +1150,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			this.field = field(kind.labelKey, "");
 			this.field.setMaxLength(kind == Kind.NBT || kind == Kind.NBT_EXCLUDE ? 4096
 					: kind == Kind.ENCHANTMENTS ? 1024 : 128);
-			this.field.setValue(this.committed);
+			McEditBox.setValue(this.field, this.committed);
 			this.field.setResponder(text -> {
 				this.errorKey = null;
 				this.dirty = !text.trim().equals(this.committed.trim());
@@ -1387,7 +1443,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 				return true;
 			}
 			config.goods.add(spec);
-			this.resultField.setValue("");
+			McEditBox.setValue(this.resultField, "");
 			this.errorKey = null;
 			config.save();
 			// the new row only appears after a rebuild

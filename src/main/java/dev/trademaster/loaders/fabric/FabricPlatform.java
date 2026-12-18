@@ -99,9 +99,12 @@ public class FabricPlatform implements TradeMasterPlatform {
 
 	@Override
 	public boolean hasMalilib() {
-		// maLiLib is not wired yet; the optional-integration pass restores it and flips
-		// this back to true on the targets where it is available.
-		return false;
+		return dev.trademaster.compat.MaliLibSupport.available();
+	}
+
+	@Override
+	public boolean isConfigScreenOpen() {
+		return dev.trademaster.compat.MaliLibSupport.isConfigScreenOpen();
 	}
 
 	@Override

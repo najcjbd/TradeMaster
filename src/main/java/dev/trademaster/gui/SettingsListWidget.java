@@ -1,5 +1,6 @@
 package dev.trademaster.gui;
 
+import dev.trademaster.compat.McEditBox;
 //? if >=26.1 {
 /*import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -41,21 +42,38 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
 		if (!this.isMouseOver(event.x(), event.y())) return false;
-		for (Row entry : this.children()) {
-			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+		blurFieldsOutside(event.x(), event.y());
+		this.suppressFocusClear = true;
+		try {
+			for (Row entry : this.children()) {
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
 		}
-		return false;
 	}*/
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
 		if (!this.isMouseOver(mouseX, mouseY)) return false;
-		for (Row entry : this.children()) {
-			if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+		blurFieldsOutside(mouseX, mouseY);
+		this.suppressFocusClear = true;
+		try {
+			for (Row entry : this.children()) {
+				if (entry.isMouseOver(mouseX, mouseY) && entry.mouseClicked(mouseX, mouseY, button)) return true;
+			}
+			return false;
+		} finally {
+			this.suppressFocusClear = false;
 		}
-		return false;
 	}
 	//?}
+
+	@Override
+	public void blurFieldsOutside(double mouseX, double mouseY) {
+		reconcileRowsNotUnderPointer(mouseX, mouseY);
+	}
 
 	/** A red chat notice for a refused setting change. */
 	private static void chatRed(String key) {
@@ -985,7 +1003,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.maxTicks = maxTicks;
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 80, 14, McText.literal("timeout"));
 			this.field.setMaxLength(16);
-			this.field.setValue(DurationParser.format(getter.get()));
+			McEditBox.setValue(this.field, DurationParser.format(getter.get()));
 			this.field.setResponder(text -> this.pendingApply = true);
 		}
 
@@ -1065,7 +1083,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.applyDraft();
 			int parsed = DurationParser.parse(this.field.getValue());
 			if (parsed < this.minTicks || parsed > this.maxTicks) {
-				this.field.setValue(DurationParser.format(this.getter.get()));
+				McEditBox.setValue(this.field, DurationParser.format(this.getter.get()));
 			}
 		}
 
@@ -1134,7 +1152,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			// pre-fill with the stored value (before the responder exists) so a
 			// one-component tweak does not require retyping the whole row
 			BlockPos initialPos = getter.get();
-			this.field.setValue(initialPos == null ? "" : initialPos.getX() + ", " + initialPos.getY() + ", " + initialPos.getZ());
+			McEditBox.setValue(this.field, initialPos == null ? "" : initialPos.getX() + ", " + initialPos.getY() + ", " + initialPos.getZ());
 			this.field.setResponder(text -> {
 				if (text.trim().isEmpty()) {
 					// required positions (picker-backed) must not be clearable: an empty
@@ -1269,7 +1287,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 					? this.slot != null && !this.clearable && pos != null
 					: parsePos(text, Minecraft.getInstance().player) == null;
 			if (invalid) {
-				this.field.setValue(pos == null ? "" : pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
+				McEditBox.setValue(this.field, pos == null ? "" : pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
 			}
 		}
 
@@ -1342,7 +1360,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14, McText.literal("delta"));
 			this.field.setMaxLength(40);
 			BlockPos initialDelta = getter.get();
-			this.field.setValue(initialDelta == null ? "" : initialDelta.getX() + ", " + initialDelta.getY() + ", " + initialDelta.getZ());
+			McEditBox.setValue(this.field, initialDelta == null ? "" : initialDelta.getX() + ", " + initialDelta.getY() + ", " + initialDelta.getZ());
 			this.field.setResponder(text -> {
 				if (text.trim().isEmpty()) {
 					// deferred: the empty moment while retyping must not reach the live
@@ -1449,7 +1467,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			BlockPos parsed = parsePos(text, null);
 			if (parsed == null || !inDeltaRange(parsed)) {
 				BlockPos delta = this.getter.get();
-				this.field.setValue(delta == null ? "" : delta.getX() + ", " + delta.getY() + ", " + delta.getZ());
+				McEditBox.setValue(this.field, delta == null ? "" : delta.getX() + ", " + delta.getY() + ", " + delta.getZ());
 			}
 		}
 
@@ -1497,7 +1515,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			TradeMasterConfig c = TradeMasterConfig.INSTANCE;
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14, McText.literal("direction"));
 			this.field.setMaxLength(24);
-			this.field.setValue(format(c.curseDropYaw, c.curseDropPitch));
+			McEditBox.setValue(this.field, format(c.curseDropYaw, c.curseDropPitch));
 			this.field.setResponder(text -> {
 				if (text.trim().isEmpty()) {
 					// deferred: nothing may punch a null into the live config while
@@ -1622,7 +1640,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			if (text.trim().isEmpty()) return;
 			if (parse(text) == null) {
 				TradeMasterConfig c = TradeMasterConfig.INSTANCE;
-				this.field.setValue(format(c.curseDropYaw, c.curseDropPitch));
+				McEditBox.setValue(this.field, format(c.curseDropYaw, c.curseDropPitch));
 			}
 		}
 
@@ -1670,7 +1688,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			TradeMasterConfig c = TradeMasterConfig.INSTANCE;
 			this.field = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 14, McText.literal("curses"));
 			this.field.setMaxLength(1_000_000);
-			this.field.setValue(String.join(", ", c.customCurseEnchantments));
+			McEditBox.setValue(this.field, String.join(", ", c.customCurseEnchantments));
 			this.field.setResponder(text -> this.pendingApply = true);
 		}
 
@@ -1761,7 +1779,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			String joined = String.join(", ", c.customCurseEnchantments);
 			// only touch the field on a real change: setValue fires the responder and
 			// moves the caret, and a shorter maxLength used to truncate long lists here
-			if (!joined.equals(this.field.getValue())) this.field.setValue(joined);
+			if (!joined.equals(this.field.getValue())) McEditBox.setValue(this.field, joined);
 		}
 
 		@Override
@@ -1821,7 +1839,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.field.setMaxLength(40);
 			BlockPos initialChest = TradeMasterConfig.INSTANCE.chestPositions.get(index);
 			this.originalPos = initialChest;
-			this.field.setValue(initialChest == null ? "" : initialChest.getX() + ", " + initialChest.getY() + ", " + initialChest.getZ());
+			McEditBox.setValue(this.field, initialChest == null ? "" : initialChest.getX() + ", " + initialChest.getY() + ", " + initialChest.getZ());
 			this.field.setResponder(text -> {
 				if (this.removed || text.trim().isEmpty()) return;
 				this.pendingApply = true;
@@ -1859,7 +1877,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 				}
 				if (!isChest || duplicate) {
 					BlockPos current = this.currentPos();
-					this.field.setValue(current == null ? "" :
+					McEditBox.setValue(this.field, current == null ? "" :
 							current.getX() + ", " + current.getY() + ", " + current.getZ());
 					// setValue fires the responder; do not keep a rejected draft pending
 					this.pendingApply = false;
@@ -2003,7 +2021,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 			this.applyDraft();
 			BlockPos pos = this.currentPos();
 			if (pos != null && parsePos(this.field.getValue(), Minecraft.getInstance().player) == null) {
-				this.field.setValue(pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
+				McEditBox.setValue(this.field, pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
 			}
 		}
 

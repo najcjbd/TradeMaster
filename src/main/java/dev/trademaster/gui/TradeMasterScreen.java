@@ -102,10 +102,13 @@ public class TradeMasterScreen extends Screen {
 		addTabButton(x + (tabWidth + 2) * 4, Tab.OFFERS, "trademaster.tab.offers", tabWidth);
 		addTabButton(x + (tabWidth + 2) * 5, Tab.VILLAGERS, "trademaster.tab.villagers", tabWidth);
 
-		// the row must fit too: scale ALL THREE buttons on narrow screens, and again
-		// with NO floor — a 34px floor still overflowed below ~112px logical width
-		int saveWidth = Math.max(1, Math.min(140, this.width - 152));
-		int actionWidth = Math.max(1, Math.min(70, (this.width - saveWidth - 10) / 2));
+		// the row must fit too: split the width proportionally (2:1:1) instead of
+		// shrinking ONLY Save to 1px on very narrow screens, while keeping the wide
+		// 140 + 70 + 70 layout and the two fixed gaps (6px and 2px)
+		int totalWidth = Math.max(12, Math.min(288, Math.max(1, this.width - 4)));
+		int contentWidth = totalWidth - 8;
+		int actionWidth = Math.max(1, contentWidth / 4);
+		int saveWidth = Math.max(1, contentWidth - actionWidth * 2);
 		int buttonsWidth = saveWidth + 6 + actionWidth + 2 + actionWidth;
 		int left = Math.max(2, Math.min(this.width / 2 - buttonsWidth / 2, this.width - buttonsWidth - 2));
 
@@ -376,6 +379,7 @@ public class TradeMasterScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
 		if (click.button() != McInput.primaryClickButton()) return super.mouseClicked(click, doubled);
+		blurActiveListFields(click.x(), click.y());
 		boolean handled = handleMouseClicked(click.x(), click.y(), click.button(), click.modifiers(), doubled);
 		if (!handled) handled = dispatchToChildren(click, doubled);
 		if (!handled) handled = activateCurrentList(click, doubled);
@@ -386,6 +390,7 @@ public class TradeMasterScreen extends Screen {
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		// right-click is not an edit gesture: do not clear deferrals or blur drafts
 		if (button != McInput.primaryClickButton()) return super.mouseClicked(mouseX, mouseY, button);
+		blurActiveListFields(mouseX, mouseY);
 		boolean handled = handleMouseClicked(mouseX, mouseY, button, 0, false);
 		if (!handled) handled = dispatchToChildren(mouseX, mouseY, button);
 		if (!handled) handled = activateCurrentList(mouseX, mouseY, button);
@@ -423,19 +428,18 @@ public class TradeMasterScreen extends Screen {
 
 	//? if >=26.1 {
 	/*private boolean activateCurrentList(MouseButtonEvent click, boolean doubled) {
-		ClickableList list = switch (this.tab) {
-			case ENCHANTMENTS -> this.enchantmentsList;
-			case SETTINGS -> this.settingsList;
-			case KEYBINDS -> this.keybindsList;
-			case ALIASES -> this.aliasesList;
-			case OFFERS -> this.offersList;
-			case VILLAGERS -> this.villagersList;
-		};
+		ClickableList list = activeList();
 		return list != null && list.activateAt(click, doubled);
 	}*/
 	//?} else {
 	private boolean activateCurrentList(double mouseX, double mouseY, int button) {
-		ClickableList list = switch (this.tab) {
+		ClickableList list = activeList();
+		return list != null && list.activateAt(mouseX, mouseY, button);
+	}
+	//?}
+
+	private ClickableList activeList() {
+		return switch (this.tab) {
 			case ENCHANTMENTS -> this.enchantmentsList;
 			case SETTINGS -> this.settingsList;
 			case KEYBINDS -> this.keybindsList;
@@ -443,9 +447,14 @@ public class TradeMasterScreen extends Screen {
 			case OFFERS -> this.offersList;
 			case VILLAGERS -> this.villagersList;
 		};
-		return list != null && list.activateAt(mouseX, mouseY, button);
 	}
-	//?}
+
+	/** Deliberate primary click anywhere on the screen (tabs, buttons, background): commit
+	 * and blur the active tab's edit fields before another child can consume the click. */
+	private void blurActiveListFields(double mouseX, double mouseY) {
+		ClickableList list = activeList();
+		if (list != null) list.blurFieldsOutside(mouseX, mouseY);
+	}
 
 	private boolean handleMouseClicked(double mouseX, double mouseY, int button, int modifiers, boolean doubled) {
 		if (this.enchantmentsList != null) {

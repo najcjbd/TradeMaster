@@ -16,4 +16,7 @@ public interface ClickableList {
 	//?} else {
 	boolean activateAt(double mouseX, double mouseY, int button);
 	//?}
+
+	/** Blur/commit focused edit fields the pointer is not on (deliberate-click semantics). */
+	default void blurFieldsOutside(double mouseX, double mouseY) {}
 }
