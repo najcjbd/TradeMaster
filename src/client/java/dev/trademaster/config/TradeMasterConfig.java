@@ -94,11 +94,45 @@ public final class TradeMasterConfig {
 	public final LinkedHashMap<String, Identifier> nameHistory = new LinkedHashMap<>();
 	/** An unconfirmed purchase's targets carried past the next start; persisted so a
 	 * client restart cannot re-demand (and re-buy) an item that may already have been
-	 * delivered. Consumed by the next successful start. */
-	public final java.util.LinkedHashSet<Identifier> pendingUnprovenMatches =
-			new java.util.LinkedHashSet<>();
-	public @Nullable Identifier pendingUnprovenDimension = null;
-	public @Nullable String pendingUnprovenWorld = null;
+	 * delivered. One entry per (world, dimension) context so visiting another world
+	 * cannot merge or retarget the skip; each entry is consumed only by a successful
+	 * start in a matching context. */
+	public final List<PendingUnproven> pendingUnproven = new ArrayList<>();
+
+	/** Pending unproven-purchase skip for one world/dimension context. */
+	public static final class PendingUnproven {
+		public @Nullable String world;
+		public @Nullable Identifier dimension;
+		public final java.util.LinkedHashSet<Identifier> targets = new java.util.LinkedHashSet<>();
+
+		public PendingUnproven(@Nullable String world, @Nullable Identifier dimension) {
+			this.world = world;
+			this.dimension = dimension;
+		}
+	}
+
+	/** Returns the existing entry for exactly this (world, dimension) pair or adds a new one. */
+	public PendingUnproven pendingUnprovenEntry(@Nullable String world, @Nullable Identifier dimension) {
+		for (PendingUnproven entry : this.pendingUnproven) {
+			if (java.util.Objects.equals(entry.world, world)
+					&& java.util.Objects.equals(entry.dimension, dimension)) {
+				return entry;
+			}
+		}
+		PendingUnproven entry = new PendingUnproven(world, dimension);
+		this.pendingUnproven.add(entry);
+		return entry;
+	}
+
+	/** Whether an entry was captured in the current world/dimension (null = unknown). */
+	public static boolean pendingUnprovenAppliesHere(PendingUnproven entry, @Nullable String currentWorld,
+			@Nullable Identifier currentDimension) {
+		boolean worldMatches = entry.world == null || currentWorld == null
+				|| entry.world.equals(currentWorld);
+		boolean dimensionMatches = entry.dimension == null
+				|| entry.dimension.equals(currentDimension);
+		return worldMatches && dimensionMatches;
+	}
 
 	// ---- trade offers: unusual cost shapes ---------------------------------
 	/** Item ids that mean "this cost slot is not charged at all". Applied to BOTH

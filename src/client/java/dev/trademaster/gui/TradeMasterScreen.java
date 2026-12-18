@@ -348,7 +348,12 @@ public class TradeMasterScreen extends Screen {
 
 	private boolean activateCurrentList(MouseButtonEvent click, boolean doubled) {
 		ClickableList list = activeList();
-		return list != null && list.activateAt(click, doubled);
+		if (list == null || !list.activateAt(click, doubled)) return false;
+		if (list instanceof net.minecraft.client.gui.components.events.GuiEventListener listener) {
+			this.setFocused(listener);
+		}
+		this.setDragging(true);
+		return true;
 	}
 
 	private ClickableList activeList() {

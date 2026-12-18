@@ -1150,7 +1150,11 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		this.suppressFocusClear = true;
 		try {
 			for (Row entry : this.children()) {
-				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
+				if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) {
+					this.setFocused(entry);
+					this.setDragging(true);
+					return true;
+				}
 			}
 			return false;
 		} finally {
