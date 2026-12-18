@@ -63,6 +63,7 @@ public class LecternGuardian {
 	private ItemEntity lastPickupTarget = null;
 	private int pickupTicks = 0;
 	private boolean seenDrop = false;
+	private int pickupRetryCooldown = 0;
 	private RunSession session = null;
 
 	public LecternGuardian() {
@@ -123,7 +124,10 @@ public class LecternGuardian {
 		}
 
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
-		Vec3 aimAt = new Vec3(lecternPos.getX() + 0.5, lecternPos.getY(), lecternPos.getZ() + 0.5);
+		// break: aim at the lectern block centre; place: aim at the top face of the support block
+		Vec3 aimAt = present
+				? Vec3.atCenterOf(lecternPos)
+				: new Vec3(lecternPos.getX() + 0.5, lecternPos.getY(), lecternPos.getZ() + 0.5);
 		if (!this.look.tick(player, aimAt)) return StepResult.RUNNING;
 
 		if (present) {
@@ -176,18 +180,7 @@ public class LecternGuardian {
 		}
 
 		// Back from the pickup trip before any placement attempt.
-		if (this.tpReturnPos != null && mc.getConnection() != null) {
-			Vec3 returnPos = this.tpReturnPos;
-			if (TradeMasterConfig.INSTANCE.safeTp
-					&& SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
-				return StepResult.RUNNING;
-			}
-			if (SafeTeleport.isActive()) return StepResult.RUNNING;
-			session.movementGuard.permitTp(returnPos);
-			mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-					returnPos.x, returnPos.y, returnPos.z, true, false));
-			this.tpReturnPos = null;
-		}
+		if (returningFromPickup(mc, session)) return StepResult.RUNNING;
 
 		// The arriving villager is often still being pushed through the lectern
 		// block; the server rejects placements that collide with an entity, so
@@ -255,22 +248,18 @@ public class LecternGuardian {
 	private boolean tickPickupDrops(Minecraft mc, RunSession session, LocalPlayer player, BlockPos lecternPos) {
 		Vec3 center = Vec3.atCenterOf(lecternPos);
 		List<ItemEntity> drops = mc.level.getEntitiesOfClass(ItemEntity.class,
-				AABB.ofSize(center, 7, 7, 7),
+				AABB.ofSize(center, 9, 9, 9),
 				e -> RigTarget.workItem() != null && e.getItem().is(RigTarget.workItem())
-						&& e.position().distanceTo(center) <= 3);
+						&& e.position().distanceTo(center) <= 4);
 		this.pickupTicks++;
 		if (!drops.isEmpty()) this.seenDrop = true;
-		// the drop-entity packet trails the client-side block removal by up to a
-		// round trip, so an empty read is only "collected" once a drop was seen
-		// (or ~1s grace elapsed); an unpickable drop must not stall the run
 		if ((drops.isEmpty() && (this.seenDrop || this.pickupTicks > 20))
 				|| this.pickupTicks > 60) {
 			this.pickupTicks = 0;
 			this.seenDrop = false;
+			this.pickupRetryCooldown = 0;
 			return false;
 		}
-		// tpToItem off: wait for the drops to vanish naturally (hopper, water
-		// stream, nearby player pickup) instead of teleporting to them
 		if (!TradeMasterConfig.INSTANCE.tpToItem) return true;
 		ItemEntity nearest = null;
 		double best = Double.MAX_VALUE;
@@ -281,20 +270,58 @@ public class LecternGuardian {
 				nearest = drop;
 			}
 		}
-		if (mc.getConnection() != null && nearest != null && nearest != this.lastPickupTarget) {
-			this.lastPickupTarget = nearest;
-			Vec3 target = nearest.position();
-			if (TradeMasterConfig.INSTANCE.safeTp) {
-				if (SafeTeleport.start(target, session.movementGuard, null)) {
-					if (this.tpReturnPos == null) this.tpReturnPos = player.position();
-					return true;
+		if (mc.getConnection() != null && nearest != null) {
+			if (this.pickupRetryCooldown > 0) {
+				this.pickupRetryCooldown--;
+				return true;
+			}
+			if (nearest == this.lastPickupTarget) {
+				if (!SafeTeleport.isActive()
+						&& player.position().distanceToSqr(nearest.position()) > 1.2 * 1.2) {
+					this.lastPickupTarget = null;
+					this.pickupRetryCooldown = 10;
 				}
 				return true;
 			}
-			if (this.tpReturnPos == null) this.tpReturnPos = player.position();
-			session.movementGuard.permitTp(target);
-			mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-					target.x, target.y, target.z, true, false));
+			Vec3 target = nearest.position();
+			Vec3 returnPos = this.tpReturnPos == null ? player.position() : null;
+			boolean started = TradeMasterConfig.INSTANCE.safeTp
+					? SafeTeleport.start(target, session.movementGuard, null)
+					: SafeTeleport.instant(target, session.movementGuard)
+							|| SafeTeleport.start(target, session.movementGuard, null);
+			if (started) {
+				this.lastPickupTarget = nearest;
+				if (returnPos != null) this.tpReturnPos = returnPos;
+			} else {
+				this.pickupRetryCooldown = 5;
+			}
+		}
+		return true;
+	}
+
+	/** Starts/continues the return teleport the pickup trip left pending. Returns true
+	 * while the caller must keep waiting (in flight or retrying a blocked safe path). */
+	private boolean returningFromPickup(Minecraft mc, RunSession session) {
+		if (this.tpReturnPos == null || mc.getConnection() == null) return false;
+		LocalPlayer player = mc.player;
+		Vec3 returnPos = this.tpReturnPos;
+		if (player != null && player.position().distanceToSqr(returnPos) < 1.0E-4) {
+			this.tpReturnPos = null;
+			return false;
+		}
+		if (TradeMasterConfig.INSTANCE.safeTp) {
+			if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
+				return true;
+			}
+			if (SafeTeleport.isActive()) return true;
+			return true;
+		}
+		if (SafeTeleport.instant(returnPos, session.movementGuard)) {
+			this.tpReturnPos = null;
+			return false;
+		}
+		if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
+			return true;
 		}
 		return true;
 	}
@@ -303,18 +330,8 @@ public class LecternGuardian {
 	 * the arrival point is defined relative to the PLAYER, so finishing while still
 	 * displaced would make CHECK_TRADE read the villager as having walked off it. */
 	private StepResult finishWithReturn(Minecraft mc, RunSession session) {
-		if (this.tpReturnPos != null && mc.getConnection() != null) {
-			Vec3 returnPos = this.tpReturnPos;
-			if (TradeMasterConfig.INSTANCE.safeTp
-					&& SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
-				return StepResult.RUNNING;
-			}
-			if (SafeTeleport.isActive()) return StepResult.RUNNING;
-			session.movementGuard.permitTp(returnPos);
-			mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-					returnPos.x, returnPos.y, returnPos.z, true, false));
-			this.tpReturnPos = null;
-		}
+		if (returningFromPickup(mc, session)) return StepResult.RUNNING;
+		if (this.tpReturnPos != null) return StepResult.RUNNING;
 		return StepResult.DONE;
 	}
 
@@ -330,9 +347,9 @@ public class LecternGuardian {
 		if (this.tpReturnPos != null) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.getConnection() != null && this.session != null) {
-				this.session.movementGuard.permitTp(this.tpReturnPos);
-				mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-						this.tpReturnPos.x, this.tpReturnPos.y, this.tpReturnPos.z, true, false));
+				if (!SafeTeleport.instant(this.tpReturnPos, this.session.movementGuard)) {
+					SafeTeleport.force(this.tpReturnPos, this.session.movementGuard);
+				}
 			}
 			this.tpReturnPos = null;
 		}

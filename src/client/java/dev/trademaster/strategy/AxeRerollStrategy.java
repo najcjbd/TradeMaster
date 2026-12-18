@@ -39,6 +39,7 @@ public class AxeRerollStrategy implements RerollStrategy {
 	private @Nullable Vec3 tpReturnPos = null;
 	private @Nullable ItemEntity lastPickupTarget = null;
 	private boolean seenDrop = false;
+	private int pickupRetryCooldown = 0;
 	private int placeAttempts = 0;
 	private int placeCooldown = 0;
 	private boolean placementBlocked = false;
@@ -58,6 +59,7 @@ public class AxeRerollStrategy implements RerollStrategy {
 		this.tpReturnPos = null;
 		this.lastPickupTarget = null;
 		this.seenDrop = false;
+		this.pickupRetryCooldown = 0;
 		this.placeAttempts = 0;
 		this.placeCooldown = 0;
 		this.placementBlocked = false;
@@ -159,11 +161,13 @@ public class AxeRerollStrategy implements RerollStrategy {
 					this.tpReturnPos = returnPos;
 					return StepResult.RUNNING;
 				}
-			} else {
+				// blocked safe path: never fall back to a raw jump; just skip the tp
+			} else if (SafeTeleport.instant(tpTarget, session.movementGuard)) {
 				this.tpReturnPos = returnPos;
-				session.movementGuard.permitTp(tpTarget);
-				mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-						tpTarget.x, tpTarget.y, tpTarget.z, true, false));
+			} else if (SafeTeleport.start(tpTarget, session.movementGuard,
+					() -> this.enterAfterVillagerTp(config))) {
+				this.tpReturnPos = returnPos;
+				return StepResult.RUNNING;
 			}
 		}
 		this.enterAfterVillagerTp(config);
@@ -189,14 +193,10 @@ public class AxeRerollStrategy implements RerollStrategy {
 		Vec3 center = Vec3.atCenterOf(lecternPos);
 
 		List<ItemEntity> drops = mc.level.getEntitiesOfClass(ItemEntity.class,
-				AABB.ofSize(center, 7, 7, 7),
+				AABB.ofSize(center, 9, 9, 9),
 				e -> RigTarget.workItem() != null && e.getItem().is(RigTarget.workItem())
-						&& e.position().distanceTo(center) <= 3);
+						&& e.position().distanceTo(center) <= 4);
 		if (!drops.isEmpty()) this.seenDrop = true;
-		// an unpickable drop (clipped into a block) must not stall or fail the
-		// run: give up after 3s and continue placing. An empty read right after
-		// the break is a race (the drop-entity packet trails block removal), so
-		// only treat empty as done once a drop was seen or ~1s grace elapsed
 		if ((drops.isEmpty() && (this.seenDrop || this.phaseTicks > 20))
 				|| this.phaseTicks > 60) {
 			this.phase = Phase.PLACE;
@@ -215,23 +215,32 @@ public class AxeRerollStrategy implements RerollStrategy {
 				nearest = drop;
 			}
 		}
-		if (mc.getConnection() != null && nearest != null && nearest != this.lastPickupTarget) {
-			this.lastPickupTarget = nearest;
-			Vec3 target = nearest.position();
-			if (config.safeTp) {
-				if (SafeTeleport.start(target, session.movementGuard, null)) {
-					if (this.tpReturnPos == null) this.tpReturnPos = player.position();
-					return StepResult.RUNNING;
+		if (mc.getConnection() != null && nearest != null) {
+			if (this.pickupRetryCooldown > 0) {
+				this.pickupRetryCooldown--;
+				return StepResult.RUNNING;
+			}
+			if (nearest == this.lastPickupTarget) {
+				if (!SafeTeleport.isActive()
+						&& player.position().distanceToSqr(nearest.position()) > 1.2 * 1.2) {
+					this.lastPickupTarget = null;
+					this.pickupRetryCooldown = 10;
 				}
 				return StepResult.RUNNING;
 			}
-			if (this.tpReturnPos == null) this.tpReturnPos = player.position();
-			session.movementGuard.permitTp(target);
-			mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-					target.x, target.y, target.z, true, false));
+			Vec3 target = nearest.position();
+			Vec3 returnPos = this.tpReturnPos == null ? player.position() : null;
+			boolean started = config.safeTp
+					? SafeTeleport.start(target, session.movementGuard, null)
+					: SafeTeleport.instant(target, session.movementGuard)
+							|| SafeTeleport.start(target, session.movementGuard, null);
+			if (started) {
+				this.lastPickupTarget = nearest;
+				if (returnPos != null) this.tpReturnPos = returnPos;
+			} else {
+				this.pickupRetryCooldown = 5;
+			}
 		}
-		// fresh drops have a short pickup delay; standing on them is enough, the
-		// phase timeout (or no remaining drops) ends the loop
 		return StepResult.RUNNING;
 	}
 
@@ -247,16 +256,21 @@ public class AxeRerollStrategy implements RerollStrategy {
 		// Teleport back immediately, like LTF does at the start of PLACE.
 		if (this.tpReturnPos != null && mc.getConnection() != null) {
 			Vec3 returnPos = this.tpReturnPos;
-			if (config.safeTp) {
+			if (player.position().distanceToSqr(returnPos) < 1.0E-4) {
+				this.tpReturnPos = null;
+			} else if (config.safeTp) {
 				if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
 					return StepResult.RUNNING;
 				}
 				if (SafeTeleport.isActive()) return StepResult.RUNNING;
+				return StepResult.RUNNING;
+			} else if (SafeTeleport.instant(returnPos, session.movementGuard)) {
+				this.tpReturnPos = null;
+			} else if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
+				return StepResult.RUNNING;
+			} else {
+				return StepResult.RUNNING;
 			}
-			session.movementGuard.permitTp(returnPos);
-			mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-					returnPos.x, returnPos.y, returnPos.z, true, false));
-			this.tpReturnPos = null;
 		}
 
 		// Done only when the lectern is verified present — a blind click can be
@@ -265,7 +279,7 @@ public class AxeRerollStrategy implements RerollStrategy {
 			return StepResult.DONE;
 		}
 
-		Vec3 aimAt = Vec3.atCenterOf(lecternPos.below());
+		Vec3 aimAt = new Vec3(lecternPos.getX() + 0.5, lecternPos.getY(), lecternPos.getZ() + 0.5);
 		if (!this.look.tick(player, aimAt)) return StepResult.RUNNING;
 
 		// the villager often leans into the lectern block; the server rejects
@@ -321,9 +335,9 @@ public class AxeRerollStrategy implements RerollStrategy {
 		if (this.tpReturnPos != null) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.getConnection() != null && this.session != null) {
-				this.session.movementGuard.permitTp(this.tpReturnPos);
-				mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-						this.tpReturnPos.x, this.tpReturnPos.y, this.tpReturnPos.z, true, false));
+				if (!SafeTeleport.instant(this.tpReturnPos, this.session.movementGuard)) {
+					SafeTeleport.force(this.tpReturnPos, this.session.movementGuard);
+				}
 			}
 			this.tpReturnPos = null;
 		}

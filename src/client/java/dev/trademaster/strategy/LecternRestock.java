@@ -166,8 +166,12 @@ public final class LecternRestock {
 	 * block update.
 	 */
 	public static void placeLectern(Minecraft mc, LocalPlayer player, BlockPos lecternPos) {
+		// the hit point must lie on the top face of the support block (the block below);
+		// the target block's own centre is 0.5 above that face and sits on the server's
+		// "location too far from hit block" boundary
 		BlockHitResult hit = new BlockHitResult(
-				Vec3.atCenterOf(lecternPos), Direction.UP, lecternPos.below(), false);
+				new Vec3(lecternPos.getX() + 0.5, lecternPos.getY(), lecternPos.getZ() + 0.5),
+				Direction.UP, lecternPos.below(), false);
 		int sequence = mc.level.getBlockStatePredictionHandler().currentSequence();
 		player.connection.send(new ServerboundUseItemOnPacket(InteractionHand.OFF_HAND, hit, sequence));
 		player.swing(InteractionHand.OFF_HAND, true);

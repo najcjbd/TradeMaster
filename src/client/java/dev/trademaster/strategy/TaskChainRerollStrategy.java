@@ -66,6 +66,7 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 	@Override
 	public void abort() {
 		this.runner.abort();
+		SafeTeleport.abort();
 		if (this.pickupStep != null) this.pickupStep.tpBack(this.session, false);
 		this.session = null;
 		SmoothRotation.reset();
@@ -76,7 +77,11 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 		return this.placementBlocked;
 	}
 
-	private static Vec3 lecternAim(BlockPos lecternPos) {
+	private static Vec3 breakAim(BlockPos lecternPos) {
+		return Vec3.atCenterOf(lecternPos);
+	}
+
+	private static Vec3 placeAim(BlockPos lecternPos) {
 		return new Vec3(lecternPos.getX() + 0.5, lecternPos.getY(), lecternPos.getZ() + 0.5);
 	}
 
@@ -113,7 +118,7 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 			if (this.breakGate.observe(mc.level, lecternPos)) return StepResult.DONE;
 			if (!LecternRestock.isWorkBlockAt(mc.level, lecternPos)) return StepResult.RUNNING;
 
-			if (!ensureLook(player, lecternAim(lecternPos))) return StepResult.RUNNING;
+			if (!ensureLook(player, breakAim(lecternPos))) return StepResult.RUNNING;
 
 			// Never break empty-handed: put an axe into the main hand first.
 			switch (LecternRestock.bringToolToHand(mc, player, RigTarget.stateAt(mc.level, lecternPos))) {
@@ -154,6 +159,8 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 		Vec3 tpReturnPos = null;
 		ItemEntity lastPickupTarget = null;
 		boolean returning = false;
+		int pickupRetryCooldown = 0;
+		int returnWaitTicks = 0;
 
 		@Override
 		public StepResult tick(RunSession session) {
@@ -167,9 +174,9 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 			TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 			Vec3 center = Vec3.atCenterOf(session.lecternPos);
 			List<ItemEntity> drops = mc.level.getEntitiesOfClass(ItemEntity.class,
-					AABB.ofSize(center, 7, 7, 7),
+					AABB.ofSize(center, 9, 9, 9),
 					e -> RigTarget.workItem() != null && e.getItem().is(RigTarget.workItem())
-							&& e.position().distanceTo(center) <= 3);
+							&& e.position().distanceTo(center) <= 4);
 			this.ticks++;
 			if (!drops.isEmpty()) this.seenDrop = true;
 			// an unpickable drop (clipped into a block) must not stall the run;
@@ -179,7 +186,13 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 			int limit = config.tpToItem ? 60 : 25;
 			if (this.ticks > limit
 					|| (drops.isEmpty() && (this.seenDrop || this.ticks > 20))) {
-				if (tpBack(session)) return StepResult.RUNNING;
+				if (tpBack(session)) {
+					if (++this.returnWaitTicks > 100) {
+						return StepResult.failed(Component.translatable("trademaster.error.reroll-timeout"));
+					}
+					return StepResult.RUNNING;
+				}
+				this.returnWaitTicks = 0;
 				return StepResult.DONE;
 			}
 			if (!config.tpToItem) return StepResult.RUNNING;
@@ -192,20 +205,31 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 					nearest = drop;
 				}
 			}
-			if (mc.getConnection() != null && nearest != null && nearest != this.lastPickupTarget) {
-				this.lastPickupTarget = nearest;
-				Vec3 target = nearest.position();
-				if (config.safeTp) {
-					if (SafeTeleport.start(target, session.movementGuard, null)) {
-						if (this.tpReturnPos == null) this.tpReturnPos = player.position();
-						return StepResult.RUNNING;
+			if (mc.getConnection() != null && nearest != null) {
+				if (this.pickupRetryCooldown > 0) {
+					this.pickupRetryCooldown--;
+					return StepResult.RUNNING;
+				}
+				if (nearest == this.lastPickupTarget) {
+					if (!SafeTeleport.isActive()
+							&& player.position().distanceToSqr(nearest.position()) > 1.2 * 1.2) {
+						this.lastPickupTarget = null;
+						this.pickupRetryCooldown = 10;
 					}
 					return StepResult.RUNNING;
 				}
-				if (this.tpReturnPos == null) this.tpReturnPos = player.position();
-				session.movementGuard.permitTp(target);
-				mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-						target.x, target.y, target.z, true, false));
+				Vec3 target = nearest.position();
+				Vec3 returnPos = this.tpReturnPos == null ? player.position() : null;
+				boolean started = config.safeTp
+						? SafeTeleport.start(target, session.movementGuard, null)
+						: SafeTeleport.instant(target, session.movementGuard)
+								|| SafeTeleport.start(target, session.movementGuard, null);
+				if (started) {
+					this.lastPickupTarget = nearest;
+					if (returnPos != null) this.tpReturnPos = returnPos;
+				} else {
+					this.pickupRetryCooldown = 5;
+				}
 			}
 			return StepResult.RUNNING;
 		}
@@ -219,20 +243,40 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 		boolean tpBack(RunSession session, boolean allowSafe) {
 			if (this.tpReturnPos == null) return false;
 			Minecraft mc = Minecraft.getInstance();
+			LocalPlayer player = mc.player;
 			Vec3 returnPos = this.tpReturnPos;
-			if (session != null && mc.getConnection() != null) {
-				if (allowSafe && TradeMasterConfig.INSTANCE.safeTp
-						&& SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
-					this.returning = true;
-					return true;
-				}
-				if (allowSafe && TradeMasterConfig.INSTANCE.safeTp && SafeTeleport.isActive()) return true;
-				session.movementGuard.permitTp(returnPos);
-				mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
-						returnPos.x, returnPos.y, returnPos.z, true, false));
+			if (player == null || mc.level == null || mc.getConnection() == null) {
+				this.tpReturnPos = null;
+				return false;
 			}
-			this.tpReturnPos = null;
-			return false;
+			if (player.position().distanceToSqr(returnPos) < 1.0E-4) {
+				this.tpReturnPos = null;
+				return false;
+			}
+			if (!allowSafe) {
+				if (session != null) {
+					if (!SafeTeleport.instant(returnPos, session.movementGuard)) {
+						SafeTeleport.force(returnPos, session.movementGuard);
+					}
+				}
+				this.tpReturnPos = null;
+				return false;
+			}
+			if (session == null) {
+				this.tpReturnPos = null;
+				return false;
+			}
+			if (!TradeMasterConfig.INSTANCE.safeTp
+					&& SafeTeleport.instant(returnPos, session.movementGuard)) {
+				this.tpReturnPos = null;
+				return false;
+			}
+			if (SafeTeleport.start(returnPos, session.movementGuard, () -> this.tpReturnPos = null)) {
+				this.returning = true;
+				return true;
+			}
+			if (SafeTeleport.isActive()) return true;
+			return true;
 		}
 	}
 
@@ -287,7 +331,7 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 				return StepResult.failed(Component.translatable("trademaster.message.out_of_bounds"));
 			}
 
-			if (!ensureLook(player, lecternAim(lecternPos))) return StepResult.RUNNING;
+			if (!ensureLook(player, placeAim(lecternPos))) return StepResult.RUNNING;
 
 			// the villager often leans into the lectern block; the server rejects
 			// placements that collide with an entity, so wait for the spot to clear
