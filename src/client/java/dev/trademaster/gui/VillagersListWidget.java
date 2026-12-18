@@ -506,8 +506,9 @@ public class VillagersListWidget extends AbstractSelectionList<VillagersListWidg
 
 	@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		if (!this.isMouseOver(event.x(), event.y())) return false;
 		for (Row entry : this.children()) {
-			if (entry.mouseClicked(event, doubled)) return true;
+			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
 		}
 		return false;
 	}

@@ -45,11 +45,12 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 
 	public static final MaliLibAdapter INSTANCE = new MaliLibAdapter();
 
-	// hotkeys (only editable here, per requirement)
-	public static final ConfigHotkey HOTKEY_START_STOP = labeled(new ConfigHotkey("startStop", "R", "", ""),
-			"trademaster.hotkey.startStop");
-	public static final ConfigHotkey HOTKEY_PICK_POSITION = labeled(new ConfigHotkey("pickPosition", "P", "", ""),
-			"trademaster.hotkey.pickPosition");
+	// hotkeys (only editable here, per requirement). Labels are applied lazily:
+	// this class is class-loaded from ConfigPersistence.readInto during client init,
+	// before the language resources exist, so I18n.get() in a static initializer would
+	// freeze the raw translation keys into maLiLib's getTranslatedName().
+	public static final ConfigHotkey HOTKEY_START_STOP = new ConfigHotkey("startStop", "R", "", "");
+	public static final ConfigHotkey HOTKEY_PICK_POSITION = new ConfigHotkey("pickPosition", "P", "", "");
 
 	private final List<IConfigBase> genericOptions = new ArrayList<>();
 
@@ -160,10 +161,17 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 
 	@Override
 	public void addHotkeys(IKeybindManager manager) {
+		refreshHotkeyLabels();
 		// addKeybindToMap only feeds the internal conflict map: the Hotkeys tab
 		// lists categories built by addHotkeysForCategory exclusively
 		manager.addHotkeysForCategory("Trade Master", "trade-master",
 				List.of(HOTKEY_START_STOP, HOTKEY_PICK_POSITION));
+	}
+
+	/** Re-resolves the hotkey labels once the client language is loaded. */
+	private static void refreshHotkeyLabels() {
+		labeled(HOTKEY_START_STOP, "trademaster.hotkey.startStop");
+		labeled(HOTKEY_PICK_POSITION, "trademaster.hotkey.pickPosition");
 	}
 
 	// maLiLib renders the row label from getTranslatedName() (which defaults to the
@@ -560,6 +568,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 
 	public GuiBase get(@Nullable Screen parent) {
 		TradeMaster.LOGGER.info("maLiLib requested the Trade Master config screen");
+		refreshHotkeyLabels();
 		if (this.genericOptions.isEmpty()) {
 			buildOptions();
 		}

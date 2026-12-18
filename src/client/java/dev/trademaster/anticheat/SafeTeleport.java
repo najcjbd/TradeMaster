@@ -74,7 +74,10 @@ public final class SafeTeleport {
 			return false;
 		}
 		Vec3 from = player.position();
-		if (from.distanceTo(to) < 0.01) return false;
+		if (from.distanceTo(to) < 0.01) {
+			if (after != null) after.run();
+			return true;
+		}
 		List<Vec3> path = planPath(mc, player, from, to);
 		if (path == null) {
 			dev.trademaster.core.RerollController.debug("safe-tp: no clear path " + from + " -> " + to);
@@ -107,13 +110,18 @@ public final class SafeTeleport {
 			if (after != null) after.run();
 			return true;
 		}
-		List<Vec3> path = new ArrayList<>();
-		path.add(from);
-		addSegment(path, from, to);
-		if (!validatePath(mc, player, path)) {
+		List<Vec3> check = new ArrayList<>();
+		check.add(from);
+		addSegment(check, from, to);
+		if (!validatePath(mc, player, check)) {
 			dev.trademaster.core.RerollController.debug("raw-tp: blocked " + from + " -> " + to);
 			return false;
 		}
+		// one jump step: the server receives a single position packet at `to` via the
+		// vanilla client (not a multi-tick path)
+		List<Vec3> path = new ArrayList<>();
+		path.add(from);
+		path.add(to);
 		active = new SafeTeleport(player, guard, path, after);
 		dev.trademaster.core.RerollController.debug("raw-tp: " + from + " -> " + to);
 		return true;

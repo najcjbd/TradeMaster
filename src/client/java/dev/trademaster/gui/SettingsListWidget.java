@@ -213,8 +213,15 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		// out-of-world coordinates would make presses/detection target a place the
 		// server rejects or that is beyond the world border — refuse them at parse
 		if (Math.abs(values[0]) > 30_000_000 || Math.abs(values[2]) > 30_000_000) return null;
-		if (player != null && (values[1] < player.level().dimensionType().minY()
-				|| values[1] >= player.level().dimensionType().minY() + player.level().dimensionType().height())) return null;
+		if (player != null) {
+			if (values[1] < player.level().dimensionType().minY()
+					|| values[1] >= player.level().dimensionType().minY()
+							+ player.level().dimensionType().height()) return null;
+		} else if (values[1] < -2048 || values[1] > 2047) {
+			// title screen (no level): use the same widest build range readPos accepts,
+			// or the saved position would be silently dropped on reload
+			return null;
+		}
 		return new BlockPos(values[0], values[1], values[2]);
 	}
 
@@ -1597,8 +1604,9 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 
 	@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+		if (!this.isMouseOver(event.x(), event.y())) return false;
 		for (Row entry : this.children()) {
-			if (entry.mouseClicked(event, doubled)) return true;
+			if (entry.isMouseOver(event.x(), event.y()) && entry.mouseClicked(event, doubled)) return true;
 		}
 		return false;
 	}

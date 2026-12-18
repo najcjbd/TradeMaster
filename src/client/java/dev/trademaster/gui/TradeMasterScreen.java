@@ -376,6 +376,16 @@ public class TradeMasterScreen extends Screen {
 	}
 
 	@Override
+	public void onClose() {
+		// ESC / programmatic close returns to the parent (Mod Menu / previous screen)
+		if (this.minecraft != null) {
+			this.minecraft.gui.setScreen(this.parent);
+		} else {
+			super.onClose();
+		}
+	}
+
+	@Override
 	public void removed() {
 		// removed() runs on every exit path (ESC, start/stop/save buttons);
 		// onClose() alone would skip the button paths

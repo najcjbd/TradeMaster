@@ -14,6 +14,25 @@ repositories {
 	maven { url = 'https://jitpack.io' }
 	maven { url = 'https://maven.terraformersmc.com/releases/' }
 	maven { url = "https://api.modrinth.com/maven" }
+
+	// Loom restricts org.lwjgl to Maven Central (MavenCentralLWJGL), but 26.x pins
+	// patched "mojang" LWJGL builds that only Mojang's library repository hosts.
+	// Pre-register that repository name with both Central and Mojang as exclusive
+	// sources for org.lwjgl; Loom skips its own single-repo rule when the name exists.
+	def lwjglCentral = maven {
+		name = 'MavenCentralLWJGL'
+		url = uri('https://repo.maven.apache.org/maven2/')
+		content { includeGroup 'org.lwjgl' }
+	}
+	def lwjglMojang = maven {
+		name = 'MojangLWJGL'
+		url = uri('https://libraries.minecraft.net/')
+		content { includeGroup 'org.lwjgl' }
+	}
+	exclusiveContent {
+		forRepositories(lwjglCentral, lwjglMojang)
+		filter { includeGroup 'org.lwjgl' }
+	}
 }
 
 loom {
@@ -68,6 +87,14 @@ dependencies {
 
 test {
 	useJUnitPlatform()
+}
+
+// Loom's arm64 native processor requests a natives-linux-arm64 artifact for every
+// LWJGL module; Mojang does not publish one for the patched 26.x freetype build,
+// which breaks testRuntimeClasspath resolution on Linux arm64. Unit tests do not
+// load native FreeType, so drop that module from the test runtime only.
+configurations.matching { it.name == 'testRuntimeClasspath' }.configureEach {
+	exclude group: 'org.lwjgl', module: 'lwjgl-freetype'
 }
 
 processClientResources {

@@ -80,7 +80,7 @@ public class AxeRerollStrategy implements RerollStrategy {
 		}
 		this.phaseTicks++;
 		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.phaseTicks > PHASE_TIMEOUT_TICKS) {
-			if (this.phase == Phase.PLACE) this.placementBlocked = true;
+			if (this.phase == Phase.PLACE && this.tpReturnPos == null) this.placementBlocked = true;
 			return StepResult.failed(Component.translatable("trademaster.error.reroll-timeout"));
 		}
 		return switch (this.phase) {

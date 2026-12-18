@@ -20,9 +20,11 @@ public final class PreviewCompat {
 	private static @Nullable Method peekLevels = null;
 	private static boolean peekLogged = false;
 
-	/** True when an offer only previews a trade unlocked at a later villager level. */
+	/** True when an offer only previews a trade unlocked at a later villager level.
+	 * Out-of-stock offers are NOT previews: a used-up real offer (or maxUses=0 preview)
+	 * must stay classified as out-of-stock so callers can tell a locked future trade
+	 * from a sold-out one. */
 	public static boolean isPreview(MerchantOffer offer, int index, int containerId, int traderLevel) {
-		if (offer.isOutOfStock()) return true;
 		return levelLocked(index, containerId, traderLevel);
 	}
 

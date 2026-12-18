@@ -64,6 +64,9 @@ public class LecternGuardian {
 	private int pickupTicks = 0;
 	private boolean seenDrop = false;
 	private int pickupRetryCooldown = 0;
+	private boolean pickupDone = false;
+	private boolean aimWasBreak = false;
+	private boolean aimInitialized = false;
 	private RunSession session = null;
 
 	public LecternGuardian() {
@@ -96,6 +99,22 @@ public class LecternGuardian {
 		// update the break gate EVERY tick (a present reading resets it)
 		boolean brokenConfirmed = this.breakGate.observe(mc.level, lecternPos);
 
+		if (!this.aimInitialized || this.aimWasBreak != present) {
+			// break and place use different aim points; LookStep is sticky, so reset it
+			// whenever the aim switches (break centre <-> place top-face)
+			this.look.reset();
+			this.aimWasBreak = present;
+			this.aimInitialized = true;
+		}
+		this.ticks++;
+		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 20 * 20) {
+			// a timeout while a pickup return is pending is a teleport failure, not the
+			// villager blocking the placement spot
+			if (!present && this.mode != Mode.BREAK_ONLY && this.tpReturnPos == null) {
+				this.placementBlocked = true;
+			}
+			return StepResult.failed(Component.translatable("trademaster.error.reroll-timeout"));
+		}
 		// Terminal states for each mode.
 		if (present && this.mode == Mode.ENSURE) return StepResult.DONE;
 		if (present && this.mode == Mode.REFRESH && this.brokenOnce) {
@@ -117,12 +136,6 @@ public class LecternGuardian {
 			return finishWithReturn(mc, session);
 		}
 
-		this.ticks++;
-		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 20 * 20) {
-			if (!present && this.mode != Mode.BREAK_ONLY) this.placementBlocked = true;
-			return StepResult.failed(Component.translatable("trademaster.error.reroll-timeout"));
-		}
-
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		// break: aim at the lectern block centre; place: aim at the top face of the support block
 		Vec3 aimAt = present
@@ -131,6 +144,11 @@ public class LecternGuardian {
 		if (!this.look.tick(player, aimAt)) return StepResult.RUNNING;
 
 		if (present) {
+			// a fresh break invalidates any previous pickup-resolution state
+			this.pickupDone = false;
+			this.pickupTicks = 0;
+			this.seenDrop = false;
+			this.pickupRetryCooldown = 0;
 			// REFRESH / BREAK_ONLY: break the lectern to drop the previous claim.
 			switch (LecternRestock.bringToolToHand(mc, player, RigTarget.stateAt(mc.level, lecternPos))) {
 				case NONE -> {
@@ -246,6 +264,7 @@ public class LecternGuardian {
 	 * (clipped into a block) must not stall the run, so give up after 60 ticks.
 	 */
 	private boolean tickPickupDrops(Minecraft mc, RunSession session, LocalPlayer player, BlockPos lecternPos) {
+		if (this.pickupDone) return false;
 		Vec3 center = Vec3.atCenterOf(lecternPos);
 		List<ItemEntity> drops = mc.level.getEntitiesOfClass(ItemEntity.class,
 				AABB.ofSize(center, 9, 9, 9),
@@ -255,6 +274,7 @@ public class LecternGuardian {
 		if (!drops.isEmpty()) this.seenDrop = true;
 		if ((drops.isEmpty() && (this.seenDrop || this.pickupTicks > 20))
 				|| this.pickupTicks > 60) {
+			this.pickupDone = true;
 			this.pickupTicks = 0;
 			this.seenDrop = false;
 			this.pickupRetryCooldown = 0;
