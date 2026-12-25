@@ -35,6 +35,9 @@ public final class SafeTeleport {
 	 * scan accepted positions floating in the air and made the server report
 	 * "standing on air". */
 	private static final double FLOOR_SUPPORT_DEPTH = 0.05;
+	/** Extra clearance kept from pushable entities (villagers, minecarts, ...), so a
+	 * teleport never lands or passes overlapping them and pushes them off the rig. */
+	private static final double ENTITY_CLEARANCE = 0.15;
 
 	private static @Nullable SafeTeleport active = null;
 
@@ -84,6 +87,7 @@ public final class SafeTeleport {
 			return false;
 		}
 		active = new SafeTeleport(player, guard, path, after);
+		guard.permitTp(from);
 		player.setNoGravity(true);
 		dev.trademaster.core.RerollController.debug(
 				"safe-tp: " + from + " -> " + to + " in " + (path.size() - 1) + " steps");
@@ -123,6 +127,7 @@ public final class SafeTeleport {
 		path.add(from);
 		path.add(to);
 		active = new SafeTeleport(player, guard, path, after);
+		guard.permitTp(from);
 		dev.trademaster.core.RerollController.debug("raw-tp: " + from + " -> " + to);
 		return true;
 	}
@@ -152,9 +157,11 @@ public final class SafeTeleport {
 		if (teleport == null) return true;
 		if (teleport.settling) {
 			// The vanilla client sent the final position during this tick; now it is safe
-			// to let the phase interact from there.
+			// to let the phase interact from there. Restore gravity only here and give
+			// the movement guard a short landing grace.
 			active = null;
 			teleport.player.setNoGravity(teleport.prevNoGravity);
+			teleport.guard.finishTp(teleport.player.position());
 			dev.trademaster.core.RerollController.debug("safe-tp: arrived " + teleport.player.position());
 			if (teleport.after != null) teleport.after.run();
 			return true;
@@ -172,7 +179,6 @@ public final class SafeTeleport {
 		teleport.guard.permitTp(next);
 		teleport.index++;
 		if (last) {
-			teleport.player.setNoGravity(teleport.prevNoGravity);
 			teleport.settling = true;
 		}
 		return false;
@@ -319,7 +325,20 @@ public final class SafeTeleport {
 		AABB box = player.getBoundingBox().move(
 				position.x - player.getX(), position.y - player.getY(), position.z - player.getZ());
 		if (!mc.level.noCollision(box)) return false;
+		if (entityBlocked(mc, player, box)) return false;
 		return !requireFloor || hasFloor(mc, player, position);
+	}
+
+	/** True when the player box would overlap (or nearly overlap) a pushable entity.
+	 * Item drops and XP orbs are excluded because pickup targets intentionally sit on
+	 * them; every other pushable entity (villagers, minecarts, mobs, ...) must keep
+	 * clearance, otherwise the player pushes it away on landing. */
+	private static boolean entityBlocked(Minecraft mc, LocalPlayer player, AABB box) {
+		AABB query = box.inflate(ENTITY_CLEARANCE);
+		return !mc.level.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, query,
+				e -> e != player && e.isAlive() && !e.isSpectator() && e.isPushable()
+						&& !(e instanceof net.minecraft.world.entity.item.ItemEntity)
+						&& !(e instanceof net.minecraft.world.entity.ExperienceOrb)).isEmpty();
 	}
 
 	/** True when a collision shape sits directly under the feet (within a few centimetres),
