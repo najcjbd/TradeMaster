@@ -3,6 +3,7 @@ package dev.trademaster.gui;
 import dev.trademaster.compat.McEditBox;
 import dev.trademaster.config.DurationParser;
 import dev.trademaster.config.TradeMasterConfig;
+import dev.trademaster.config.TradeMasterConfig.WorldProfile;
 import dev.trademaster.core.RerollController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -24,12 +25,54 @@ import java.util.function.Supplier;
 
 public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget.Row> implements ClickableList {
 
+	/** Rebuild callback used by rows that add/remove entries (chests, legacy migration). */
+	private final Runnable rebuild;
+	/** World/server+dimension this list's coordinate rows were built for. */
+	private final String scopeKey;
+
 	/** A lower-pitched click for a refused action. */
 	private static void playDeny() {
 
 		Minecraft.getInstance().getSoundManager().play(
 				net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
 						net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 0.5F));
+	}
+
+	private static String legacySummary(WorldProfile p) {
+		StringBuilder sb = new StringBuilder();
+		appendSummary(sb, Component.translatable("trademaster.settings.legacy.summary.lectern", fmtPos(p.lecternPos)).getString());
+		appendSummary(sb, Component.translatable("trademaster.settings.legacy.summary.summon", fmtPos(p.summonButtonPos)).getString());
+		appendSummary(sb, Component.translatable("trademaster.settings.legacy.summary.send_away", fmtPos(p.sendAwayButtonPos)).getString());
+		appendSummary(sb, Component.translatable("trademaster.settings.legacy.summary.dispenser", fmtPos(p.dispenserPos)).getString());
+		appendSummary(sb, Component.translatable("trademaster.settings.legacy.summary.grindstone", fmtPos(p.grindstonePos)).getString());
+		if (p.villagerRegionOrigin != null || p.villagerRegionDelta != null) {
+			String origin = p.villagerRegionOrigin == null ? "-" : fmtPos(p.villagerRegionOrigin);
+			String delta = p.villagerRegionDelta == null ? "-" : fmtPos(p.villagerRegionDelta);
+			appendSummary(sb, Component.translatable("trademaster.settings.legacy.summary.region", origin, delta).getString());
+		}
+		if (!p.chestPositions.isEmpty()) {
+			appendSummary(sb, Component.translatable("trademaster.settings.legacy.summary.chests", p.chestPositions.size()).getString());
+		}
+		if (p.villagerSphereRadius != 8) {
+			appendSummary(sb, Component.translatable("trademaster.settings.legacy.summary.sphere", p.villagerSphereRadius).getString());
+		}
+		return sb.isEmpty() ? "-" : sb.toString();
+	}
+
+	private static String fmtPos(@Nullable BlockPos pos) {
+		return pos == null ? "-" : pos.getX() + "," + pos.getY() + "," + pos.getZ();
+	}
+
+	private static void appendSummary(StringBuilder sb, String text) {
+		if (text == null || text.isEmpty()) return;
+		if (!sb.isEmpty()) sb.append("; ");
+		sb.append(text);
+	}
+
+	private static void chat(Component text, boolean error) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) return;
+		mc.player.sendSystemMessage(Component.literal("[Trade Master] ").append(text.copy().withStyle(error ? net.minecraft.ChatFormatting.RED : net.minecraft.ChatFormatting.GREEN)));
 	}
 
 	/** A red chat notice for a refused setting change. */
@@ -47,7 +90,50 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		// the screen is (re)built, or a client language change would keep serving the
 		// old strings (the list is recreated on every open, resize and tab switch)
 		Row.invalidateTextCaches();
+		this.rebuild = rebuild;
 		TradeMasterConfig c = TradeMasterConfig.INSTANCE;
+		this.scopeKey = scopeKeyOf(c);
+		boolean worldBound = c.hasActiveWorldScope();
+		if (worldBound) {
+			addCaptionRows(Component.translatable("trademaster.settings.world_context", c.activeScopeLabel()));
+		} else {
+			addCaptionRows(Component.translatable("trademaster.settings.world_context_unbound"));
+		}
+		if (c.hasLegacyPending()) {
+			WorldProfile pending = c.legacyPendingProfile;
+			if (worldBound) {
+				addCaptionRows(Component.translatable("trademaster.settings.legacy_prompt",
+						legacySummary(pending), c.activeScopeLabel()));
+			} else {
+				addCaptionRows(Component.translatable("trademaster.settings.legacy_prompt_unbound",
+						legacySummary(pending)));
+			}
+			if (worldBound) {
+				addEntry(new ActionRow("trademaster.settings.legacy_assign",
+						"[" + Component.translatable("trademaster.button.assign").getString() + "]",
+						0xFF00C000, () -> {
+							boolean ok = c.assignLegacyPendingToActiveWorld();
+							if (ok) {
+								c.save();
+								chat(Component.translatable("trademaster.message.legacy_assigned",
+										c.activeScopeLabel()), false);
+								this.rebuild.run();
+							}
+							return ok;
+						}));
+				addEntry(new ActionRow("trademaster.settings.legacy_discard",
+						"[" + Component.translatable("trademaster.button.discard").getString() + "]",
+						0xFFC00000, () -> {
+							boolean ok = c.discardLegacyPending();
+							if (ok) {
+								c.save();
+								chat(Component.translatable("trademaster.message.legacy_discarded"), false);
+								this.rebuild.run();
+							}
+							return ok;
+						}));
+			}
+		}
 
 		addEntry(new CycleRow("trademaster.settings.mechanism",
 				() -> Component.translatable(c.rerollMechanism.translationKey()).getString(),
@@ -126,47 +212,51 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		addEntry(new IntRow("trademaster.settings.placeDelay", () -> c.placeDelay, v -> c.placeDelay = v, 0, 20));
 		addEntry(new IntRow("trademaster.settings.interactDelay", () -> c.interactDelay, v -> c.interactDelay = v, 0, 20));
 
-		addEntry(new PosRow("trademaster.settings.lecternPos", () -> c.lecternPos,
-				pos -> c.lecternPos = pos, PositionPicker.Slot.LECTERN));
-		addEntry(new PosRow("trademaster.settings.summonButtonPos", () -> c.summonButtonPos,
-				pos -> c.summonButtonPos = pos, PositionPicker.Slot.SUMMON_BUTTON));
-		// the dispenser is OPTIONAL (unset = the minecart check is skipped), so its row must
-		// be clearable like the grindstone's, not treated as a required picker slot
-		addEntry(new PosRow("trademaster.settings.dispenserPos", () -> c.dispenserPos,
-				pos -> c.dispenserPos = pos, PositionPicker.Slot.DISPENSER, true));
-		addEntry(new PosRow("trademaster.settings.sendAwayButtonPos", () -> c.sendAwayButtonPos,
-				pos -> c.sendAwayButtonPos = pos, PositionPicker.Slot.SEND_AWAY_BUTTON));
-		addEntry(new PosRow("trademaster.settings.grindstonePos", () -> c.grindstonePos,
-				pos -> c.grindstonePos = pos, PositionPicker.Slot.GRINDSTONE, true));
+		if (worldBound) {
+			addEntry(new PosRow("trademaster.settings.lecternPos", () -> c.lecternPos,
+					pos -> c.lecternPos = pos, PositionPicker.Slot.LECTERN));
+			addEntry(new PosRow("trademaster.settings.summonButtonPos", () -> c.summonButtonPos,
+					pos -> c.summonButtonPos = pos, PositionPicker.Slot.SUMMON_BUTTON));
+			// the dispenser is OPTIONAL (unset = the minecart check is skipped), so its row must
+			// be clearable like the grindstone's, not treated as a required picker slot
+			addEntry(new PosRow("trademaster.settings.dispenserPos", () -> c.dispenserPos,
+					pos -> c.dispenserPos = pos, PositionPicker.Slot.DISPENSER, true));
+			addEntry(new PosRow("trademaster.settings.sendAwayButtonPos", () -> c.sendAwayButtonPos,
+					pos -> c.sendAwayButtonPos = pos, PositionPicker.Slot.SEND_AWAY_BUTTON));
+			addEntry(new PosRow("trademaster.settings.grindstonePos", () -> c.grindstonePos,
+					pos -> c.grindstonePos = pos, PositionPicker.Slot.GRINDSTONE, true));
+		}
 		addEntry(new DirectionRow());
 		addEntry(new CurseListRow());
-		addEntry(new PosRow("trademaster.settings.villagerRegionOrigin", () -> c.villagerRegionOrigin,
-				pos -> c.villagerRegionOrigin = pos, null));
-		addEntry(new DeltaRow("trademaster.settings.villagerRegionDelta", () -> c.villagerRegionDelta,
-				pos -> c.villagerRegionDelta = pos));
-		// staging-sphere fallback radius: a click row (deliberate per click, so no
-		// transient to defer — not a text field)
-		addEntry(new IntRow("trademaster.settings.villagerSphereRadius", () -> c.villagerSphereRadius,
-				v -> c.villagerSphereRadius = v, 1, 64));
+		if (worldBound) {
+			addEntry(new PosRow("trademaster.settings.villagerRegionOrigin", () -> c.villagerRegionOrigin,
+					pos -> c.villagerRegionOrigin = pos, null));
+			addEntry(new DeltaRow("trademaster.settings.villagerRegionDelta", () -> c.villagerRegionDelta,
+					pos -> c.villagerRegionDelta = pos));
+			// staging-sphere fallback radius: a click row (deliberate per click, so no
+			// transient to defer — not a text field)
+			addEntry(new IntRow("trademaster.settings.villagerSphereRadius", () -> c.villagerSphereRadius,
+					v -> c.villagerSphereRadius = v, 1, 64));
 
-		for (int i = 0; i < c.chestPositions.size(); i++) {
-			addEntry(new ChestRow(i, rebuild));
+			for (int i = 0; i < c.chestPositions.size(); i++) {
+				addEntry(new ChestRow(i, rebuild));
+			}
+			addEntry(new ActionRow("trademaster.settings.addChest", () -> {
+				// no slot left: refuse the arm (the row plays the deny sound)
+				if (c.chestPositions.size() >= TradeMasterConfig.MAX_CHESTS) return false;
+				boolean began = PositionPicker.begin(PositionPicker.Slot.CHEST,
+						pos -> c.addChest(pos.immutable()),
+						pos -> {
+							Minecraft mc = Minecraft.getInstance();
+							return mc.level != null
+									&& mc.level.getBlockState(pos).getBlock()
+											instanceof net.minecraft.world.level.block.ChestBlock
+									&& !c.chestPositions.contains(pos);
+						});
+				if (began) Minecraft.getInstance().gui.setScreen(null);
+				return began;
+			}));
 		}
-		addEntry(new ActionRow("trademaster.settings.addChest", () -> {
-			// no slot left: refuse the arm (the row plays the deny sound)
-			if (c.chestPositions.size() >= TradeMasterConfig.MAX_CHESTS) return false;
-			boolean began = PositionPicker.begin(PositionPicker.Slot.CHEST,
-					pos -> c.addChest(pos.immutable()),
-					pos -> {
-						Minecraft mc = Minecraft.getInstance();
-						return mc.level != null
-								&& mc.level.getBlockState(pos).getBlock()
-										instanceof net.minecraft.world.level.block.ChestBlock
-								&& !c.chestPositions.contains(pos);
-					});
-			if (began) Minecraft.getInstance().gui.setScreen(null);
-			return began;
-		}));
 	}
 
 	private static <E extends Enum<E>> String nextEnum(String current, E[] values, boolean forward) {
@@ -371,6 +461,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 
 	@Override
 	public void blurFieldsOutside(double mouseX, double mouseY) {
+		if (scopeChanged()) return;
 		reconcileRowsNotUnderPointer(mouseX, mouseY);
 	}
 
@@ -387,11 +478,54 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		for (Row row : this.children()) row.clearFieldFocus();
 	}
 
+	private static String scopeKeyOf(TradeMasterConfig c) {
+		return c.hasActiveWorldScope()
+				? c.activeWorldKey() + "|" + c.activeDimension()
+				: "<unbound>";
+	}
+
+	/** True when the client switched world/server/dimension while this list stayed
+	 * open; drafts typed against the previous profile must not be committed here. */
+	public boolean scopeChanged() {
+		return !this.scopeKey.equals(scopeKeyOf(TradeMasterConfig.INSTANCE));
+	}
+
 	/** Commits in-flight text drafts for every row: closing the screen tears the
 	 * widgets down without a blur, so a draft typed and never unfocused would
 	 * otherwise be silently discarded. */
 	public void flushEdits() {
+		if (scopeChanged()) return;
 		for (Row row : this.children()) row.flushEdits();
+	}
+
+	private void addCaptionRows(Component text) {
+		Font font = Minecraft.getInstance().font;
+		int wrap = Math.max(40, this.getRowWidth() - 12);
+		java.util.List<net.minecraft.util.FormattedCharSequence> lines = font.split(text, wrap);
+		for (int start = 0; start < lines.size(); start += 2) {
+			addEntry(new CaptionRow(new java.util.ArrayList<>(
+					lines.subList(start, Math.min(start + 2, lines.size())))));
+		}
+	}
+
+	private static class CaptionRow extends Row {
+		private final java.util.List<net.minecraft.util.FormattedCharSequence> lines;
+
+		CaptionRow(java.util.List<net.minecraft.util.FormattedCharSequence> lines) {
+			this.lines = lines;
+		}
+
+		@Override
+		public void extractContent(GuiGraphicsExtractor context, int mouseX, int mouseY, boolean hovered, float deltaTicks) {
+			this.x = this.getX();
+			this.y = this.getY();
+			this.entryWidth = this.getWidth();
+			this.entryHeight = this.getHeight();
+			Font font = Minecraft.getInstance().font;
+			for (int i = 0; i < this.lines.size(); i++) {
+				context.text(font, this.lines.get(i), this.x + 6, this.y + 3 + i * 9, 0xFF909090);
+			}
+		}
 	}
 
 	public abstract static class Row extends AbstractSelectionList.Entry<Row> {
@@ -1579,18 +1713,26 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 
 	private static class ActionRow extends Row {
 		private final String labelKey;
+		private final String rightText;
+		private final int valueColor;
 		/** Reports whether the action actually ran: the picker refuses while a run
 		 * is active, and a refusal must not click. */
 		private final java.util.function.BooleanSupplier action;
 
 		ActionRow(String labelKey, java.util.function.BooleanSupplier action) {
+			this(labelKey, "[+]", 0xFFE0E000, action);
+		}
+
+		ActionRow(String labelKey, String rightText, int valueColor, java.util.function.BooleanSupplier action) {
 			this.labelKey = labelKey;
+			this.rightText = rightText;
+			this.valueColor = valueColor;
 			this.action = action;
 		}
 
 		@Override
 		public void extractContent(GuiGraphicsExtractor context, int mouseX, int mouseY, boolean hovered, float deltaTicks) {
-			drawBase(context, this.labelKey, "[+]", 0xFFE0E000);
+			drawBase(context, this.labelKey, this.rightText, this.valueColor);
 		}
 
 		@Override

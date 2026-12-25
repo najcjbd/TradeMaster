@@ -61,6 +61,7 @@ public class TradeMaster implements ClientModInitializer {
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			RerollController.tick(client);
+			dev.trademaster.config.WorldScope.promptLegacyIfNeeded(client);
 			while (openMenuKey.consumeClick()) {
 				// the screen's start button and lists assume an in-game world:
 				// don't open it from the title/menu screens
@@ -76,7 +77,10 @@ public class TradeMaster implements ClientModInitializer {
 			}
 		});
 
-		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(ConfigLoad::reloadEnchantments));
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> {
+			dev.trademaster.config.WorldScope.resetPrompt();
+			ConfigLoad.reloadEnchantments();
+		}));
 
 		// stop the pipeline on disconnect; leaving it running while the
 		// integrated server tears down freezes the game; also drop any armed
@@ -85,6 +89,9 @@ public class TradeMaster implements ClientModInitializer {
 				client.execute(() -> {
 					PositionPicker.cancel();
 					RerollController.shutdown();
+					dev.trademaster.config.WorldScope.resetPrompt();
+					TradeMasterConfig.INSTANCE.save();
+					TradeMasterConfig.INSTANCE.leaveWorldScope();
 				}));
 
 		UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
@@ -155,6 +162,7 @@ public class TradeMaster implements ClientModInitializer {
 		public static void reloadEnchantments() {
 			initialLoad();
 			Minecraft client = Minecraft.getInstance();
+			dev.trademaster.config.WorldScope.sync(client);
 			if (client.level != null) {
 				var registry = client.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
 				int raised = TradeMasterConfig.INSTANCE

@@ -63,6 +63,8 @@ Set up a lectern and two buttons (summon / send-away) and the mod will:
 **Direction convention**: `yaw` −180 = north, −90 = east, 0 = south, 90 = west; `pitch` positive looks down (max ±90).
 **Input behaviour**: coordinates accept relative `~` / `~n` syntax (relative to the player, same semantics as target selectors) — **the only exception is the "staging delta" row, which takes absolute integers only**; **every** text field commits when you click elsewhere or when the screen closes (an involuntary blur — a mouse-wheel scroll — only drops focus without committing, so a scroll never writes a half-typed value).
 
+**Per-world/server scoping**: the coordinates and staging settings above are saved separately per world/server + dimension. The Settings tab automatically switches to the active world's values; a new world starts blank and must be configured. When upgrading from an older version, legacy global coordinates trigger a prompt on entering a world, where they can be assigned to the current world/server or discarded.
+
 
 ### Dispenser and minecart supply (the summon gate)
 

@@ -322,6 +322,7 @@ public final class RerollController {
 					.withStyle(ChatFormatting.RED));
 			return false;
 		}
+		dev.trademaster.config.WorldScope.sync(mc);
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		// commit any in-flight settings draft FIRST: the start can come from the command
 		// or a hotkey while the settings screen is open with an unfocused draft, and the
@@ -569,6 +570,7 @@ public final class RerollController {
 	// ---- main tick -------------------------------------------------------------
 
 	public static void tick(Minecraft client) {
+		dev.trademaster.config.WorldScope.sync(client);
 		dev.trademaster.exec.OffhandStageUndo.tick(client);
 		if (phase == Phase.IDLE) return;
 		SmoothRotation.renderTick();
@@ -2195,20 +2197,7 @@ public final class RerollController {
 	 * handleLockFailure, which nulls the executor and the match before stop() runs. */
 
 	private static @Nullable String currentWorldKey() {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc == null) return null;
-		var server = mc.getCurrentServer();
-		if (server != null) return "server:" + server.ip;
-		var singleplayer = mc.getSingleplayerServer();
-		if (singleplayer != null) {
-			try {
-				return "sp:" + singleplayer.getWorldPath(
-						net.minecraft.world.level.storage.LevelResource.ROOT).getFileName();
-			} catch (RuntimeException ignored) {
-				return "sp:" + singleplayer.getWorldData().getLevelName();
-			}
-		}
-		return null;
+		return dev.trademaster.config.WorldScope.worldKey(Minecraft.getInstance());
 	}
 
 	private static void carryUnprovenTargets(RunSession s) {
