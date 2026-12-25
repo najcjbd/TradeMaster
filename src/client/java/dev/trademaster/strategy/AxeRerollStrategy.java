@@ -147,14 +147,14 @@ public class AxeRerollStrategy implements RerollStrategy {
 				&& session.villager.position().distanceTo(Vec3.atCenterOf(lecternPos)) <= 2) {
 			Vec3 returnPos = player.position();
 			Vec3 villagerPos = new Vec3(session.villager.getX(), session.villager.getY(), session.villager.getZ());
-			// never land INSIDE the villager: its collision push would move the player
-			// past the movement guard's tolerance right after the tp exemption ends.
-			// Step 0.8 blocks away HORIZONTALLY (ignoring the Y difference, which would
-			// otherwise eat the offset); the Y stays at the villager's feet.
+			// never land INSIDE the villager or its minecart: a push would move the
+			// player past the movement guard and shove the minecart off the rig.
+			// Step 1.25 blocks away HORIZONTALLY (ignoring Y, which would otherwise
+			// eat the offset); the Y stays at the villager's feet.
 			Vec3 away = new Vec3(player.getX() - villagerPos.x, 0.0, player.getZ() - villagerPos.z);
 			Vec3 tpTarget = villagerPos.add(away.lengthSqr() > 1.0E-4
-					? away.normalize().scale(0.8)
-					: new Vec3(0.8, 0.0, 0.0));
+					? away.normalize().scale(1.25)
+					: new Vec3(1.25, 0.0, 0.0));
 			if (config.safeTp) {
 				if (SafeTeleport.start(tpTarget, session.movementGuard,
 						() -> this.enterAfterVillagerTp(config))) {
