@@ -55,6 +55,7 @@ public class FabricPlatform implements TradeMasterPlatform {
 		this.startStopKey = register("trademaster.hotkey.startStop", InputConstants.KEY_R);
 		this.pickPositionKey = register("trademaster.hotkey.pickPosition", InputConstants.KEY_P);
 		ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
+		ClientTickEvents.START_CLIENT_TICK.register(dev.trademaster.exec.AutoEat::onClientTickStart);
 	}
 
 	private void onClientTick(Minecraft client) {

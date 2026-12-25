@@ -300,8 +300,10 @@ The **Villagers** tab turns the whole rig from "lectern + librarian" into any **
 | `stopOnPlayerMove` | on | Stops when the player moves (the mod's own teleports are exempt for a short window) |
 | `placeDelay` / `interactDelay` | 3 / 2 | Delay between placement and interaction (ticks) — **only while `slowMode` is on** |
 | `tpToVillager` | off | Teleports to the villager before interacting (**can be detected by anti-cheat**) |
-| `tpToItem` | off | Teleports to the lectern drops after breaking (**same risk**) |
-| `safeTp` | on | Safe teleport: client and server step together (<=0.2 blocks/tick, straight path with detours when blocked) to avoid single-packet `moved wrongly`; off uses the old fast raw teleport |
+| `tpToItem` | off | Teleports to the lectern drops after breaking; safe teleport prefers a landing spot and path clear of entities first, falling back to the normal route only when none exists and restoring any touched entity afterwards (**same risk**) |
+| `safeTp` | on | Safe teleport: client and server step together (<=0.2 blocks/tick, straight path with detours when blocked) to avoid single-packet `moved wrongly`; the path checks block collisions only and does not avoid entities. Off uses the old fast raw teleport |
+| `autoEat` | on | While running, eats the highest-saturation food in the inventory between actions (higher saturation first, then higher nutrition), then restores the original hotbar slot and items before continuing; never triggers during teleport, locking, naming or dispatch |
+| `autoEatThreshold` | 14 | Auto-eat triggers when hunger is <= this level (1–19) |
 
 ## Settings reference
 
@@ -376,6 +378,7 @@ On first launch, when this mod's config does not exist yet, the **enchantment ta
   - level-gated previews with normal `maxUses` (Trade Peek) are filtered with its synced per-offer unlock levels; if one still slips through, LOCK detects it and rerolls instead of buying. The `compatibleWithVisibleTraders` switch only controls the menu-wrapper read.
 - clientcommands: only a "is it loaded" probe and a coexistence log line; **its API is not used**.
 - `tpToVillager` / `tpToItem` default to **off**; when enabled they use the `safeTp` small-step movement (server-friendly). Only turning `safeTp` off uses the raw single-packet teleport, which can be detected on anti-cheat enabled servers.
+- `safeTp` path validation checks block collisions only; only `tpToItem` additionally avoids pushable entities such as villagers and minecarts. Pushable entities that get touched (pushed) along the way are restored to their pre-teleport positions on arrival or abort, so the rig's villagers and minecarts are not left displaced.
 - This is a **client** mod designed for your own rig / single-player setup.
 
 ## Building

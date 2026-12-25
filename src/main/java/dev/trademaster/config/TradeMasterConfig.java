@@ -512,6 +512,11 @@ public final class TradeMasterConfig {
 	public boolean safeTp = true;
 	public boolean preventAxeBreaking = true;
 	public boolean stopOnPlayerMove = true;
+	/** While running, automatically eat the highest-saturation food available when the
+	 * player's hunger is low, then restore the original hotbar slot/items. */
+	public boolean autoEat = true;
+	/** Hunger level (1-19) at or below which auto-eat triggers. */
+	public int autoEatThreshold = 14;
 	public int placeDelay = 3;
 	public int interactDelay = 2;
 

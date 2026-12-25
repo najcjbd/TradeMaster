@@ -18,5 +18,15 @@ public final class McInteract {
 		//?}
 	}
 
+	/** Right-click/use the currently held item in {@code hand} (vanilla use-item path). */
+	public static net.minecraft.world.InteractionResult useItem(MultiPlayerGameMode gameMode,
+			LocalPlayer player, InteractionHand hand) {
+		//? if >=1.19 {
+		return gameMode.useItem(player, hand);
+		//?} else {
+		/*return gameMode.useItem(player, (net.minecraft.world.level.Level) player.level, hand);*/
+		//?}
+	}
+
 	private McInteract() {}
 }

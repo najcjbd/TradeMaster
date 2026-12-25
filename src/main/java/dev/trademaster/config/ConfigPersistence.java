@@ -437,6 +437,8 @@ public final class ConfigPersistence {
 		antiCheat.addProperty("tpToItem", c.tpToItem);
 		antiCheat.addProperty("preventAxeBreaking", c.preventAxeBreaking);
 		antiCheat.addProperty("stopOnPlayerMove", c.stopOnPlayerMove);
+		antiCheat.addProperty("autoEat", c.autoEat);
+		antiCheat.addProperty("autoEatThreshold", c.autoEatThreshold);
 		antiCheat.addProperty("placeDelay", c.placeDelay);
 		antiCheat.addProperty("interactDelay", c.interactDelay);
 		root.add("antiCheat", antiCheat);
@@ -955,6 +957,9 @@ public final class ConfigPersistence {
 			c.tpToItem = readBool(antiCheat, "tpToItem", c.tpToItem);
 			c.preventAxeBreaking = readBool(antiCheat, "preventAxeBreaking", c.preventAxeBreaking);
 			c.stopOnPlayerMove = readBool(antiCheat, "stopOnPlayerMove", c.stopOnPlayerMove);
+			c.autoEat = readBool(antiCheat, "autoEat", c.autoEat);
+			c.autoEatThreshold = Math.min(Math.max(
+					readInt(antiCheat, "autoEatThreshold", c.autoEatThreshold), 1), 19);
 			c.placeDelay = readInt(antiCheat, "placeDelay", c.placeDelay);
 			c.interactDelay = readInt(antiCheat, "interactDelay", c.interactDelay);
 		}

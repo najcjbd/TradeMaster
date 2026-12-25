@@ -1,15 +1,24 @@
 package dev.trademaster.anticheat;
 
 import net.minecraft.client.Minecraft;
+import dev.trademaster.compat.McEntity;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Server-friendly replacement for the single-packet teleport. It walks the CLIENT and
@@ -19,11 +28,17 @@ import java.util.List;
  *
  * <p>The caller starts a teleport and returns RUNNING; {@link #tick()} is driven from
  * the controller once per tick, and the phase action continues only after arrival.
- * The target is snapped to a standable floor and the path is validated before moving.
+ * The target is snapped to a standable floor and the path is validated against block
+ * collisions (and, when requested for TP-to-item, pushable entities) before moving.
  * The position reaches the server through the vanilla client's own position packet
  * (one packet per tick, with its last-sent tracking intact) and the phase is only
  * released one tick AFTER the final step, so the server has the arrival before any
  * interaction is sent and a 26.3 server never sees two position packets in one tick.
+ *
+ * <p>Any pushable entities near the path are snapshotted before moving and restored
+ * when the teleport settles (client + integrated server), so even an unavoidable
+ * touch during TP-to-villager/back/awkward-drop does not leave the villager or its
+ * minecart displaced and break the send-away button.
  */
 public final class SafeTeleport {
 
@@ -35,9 +50,10 @@ public final class SafeTeleport {
 	 * scan accepted positions floating in the air and made the server report
 	 * "standing on air". */
 	private static final double FLOOR_SUPPORT_DEPTH = 0.05;
-	/** Extra clearance kept from pushable entities (villagers, minecarts, ...), so a
-	 * teleport never lands or passes overlapping them and pushes them off the rig. */
+	/** Extra clearance used only by the entity-avoiding TP-to-item path. */
 	private static final double ENTITY_CLEARANCE = 0.15;
+	/** How many client ticks to wait for the integrated-server entity restore task. */
+	private static final int SERVER_RESTORE_WAIT_TICKS = 20;
 
 	private static @Nullable SafeTeleport active = null;
 
@@ -46,51 +62,85 @@ public final class SafeTeleport {
 	private final List<Vec3> path;
 	private final @Nullable Runnable after;
 	private final boolean prevNoGravity;
+	private final List<EntitySnapshot> entitySnapshots;
+	private volatile boolean serverRestoreDone = true;
+	private boolean restoreStarted = false;
+	private int settleWaitTicks = 0;
 	private int index = 1;
 	/** Final step was applied; the vanilla position packet goes out on the next client
 	 * tick, so the continuation runs one tick later. */
 	private boolean settling = false;
 
+	private record EntitySnapshot(int id, Vec3 position, Vec3 velocity) {}
+
 	private SafeTeleport(LocalPlayer player, MovementGuard guard, List<Vec3> path,
-			@Nullable Runnable after) {
+			@Nullable Runnable after, List<EntitySnapshot> entitySnapshots) {
 		this.player = player;
 		this.guard = guard;
 		this.path = path;
 		this.after = after;
 		this.prevNoGravity = player.isNoGravity();
+		this.entitySnapshots = entitySnapshots;
 	}
 
 	public static boolean isActive() {
 		return active != null;
 	}
 
-	/** Starts a safe teleport; false means the caller should skip/retry this teleport. */
+	/** Block-collision-only safe teleport (small steps). */
 	public static boolean start(Vec3 target, MovementGuard guard, @Nullable Runnable after) {
+		return start(target, guard, after, false);
+	}
+
+	/** Starts a safe teleport; when {@code avoidEntities} is on, an entity-clear
+	 * stand/path is preferred first and a block-only route is used as fallback. */
+	public static boolean start(Vec3 target, MovementGuard guard, @Nullable Runnable after,
+			boolean avoidEntities) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null || mc.level == null || mc.getConnection() == null || active != null) {
 			return false;
 		}
-		Vec3 to = standPos(mc, player, target);
+		Vec3 from = player.position();
+		if (avoidEntities) {
+			Vec3 safeTo = standPos(mc, player, target, true);
+			if (safeTo != null) {
+				if (from.distanceTo(safeTo) < 0.01) {
+					if (after != null) after.run();
+					return true;
+				}
+				List<Vec3> safePath = planPath(mc, player, from, safeTo, true);
+				if (safePath != null) {
+					return begin(mc, player, guard, safePath, after, "safe-tp(entity-safe): ");
+				}
+			}
+			// no entity-clear stand/path: fall back to the normal block-only route
+		}
+		Vec3 to = standPos(mc, player, target, false);
 		if (to == null) {
 			dev.trademaster.core.RerollController.debug("safe-tp: no stand position for " + target);
 			return false;
 		}
-		Vec3 from = player.position();
 		if (from.distanceTo(to) < 0.01) {
 			if (after != null) after.run();
 			return true;
 		}
-		List<Vec3> path = planPath(mc, player, from, to);
+		List<Vec3> path = planPath(mc, player, from, to, false);
 		if (path == null) {
 			dev.trademaster.core.RerollController.debug("safe-tp: no clear path " + from + " -> " + to);
 			return false;
 		}
-		active = new SafeTeleport(player, guard, path, after);
-		guard.permitTp(from);
+		return begin(mc, player, guard, path, after, "safe-tp: ");
+	}
+
+	private static boolean begin(Minecraft mc, LocalPlayer player, MovementGuard guard,
+			List<Vec3> path, @Nullable Runnable after, String label) {
+		List<EntitySnapshot> snapshots = snapshotEntities(mc, player, path);
+		active = new SafeTeleport(player, guard, path, after, snapshots);
+		guard.permitTp(player.position());
 		player.setNoGravity(true);
 		dev.trademaster.core.RerollController.debug(
-				"safe-tp: " + from + " -> " + to + " in " + (path.size() - 1) + " steps");
+				label + player.position() + " in " + (path.size() - 1) + " steps");
 		return true;
 	}
 
@@ -99,17 +149,37 @@ public final class SafeTeleport {
 	 * packet is emitted), snapped to a standable spot and validated before sending;
 	 * false when the straight line is blocked or no stand position exists. */
 	public static boolean startInstant(Vec3 target, MovementGuard guard, @Nullable Runnable after) {
+		return startInstant(target, guard, after, false);
+	}
+
+	public static boolean startInstant(Vec3 target, MovementGuard guard, @Nullable Runnable after,
+			boolean avoidEntities) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null || mc.level == null || mc.getConnection() == null || active != null) {
 			return false;
 		}
-		Vec3 to = standPos(mc, player, target);
+		Vec3 from = player.position();
+		if (avoidEntities) {
+			Vec3 safeTo = standPos(mc, player, target, true);
+			if (safeTo != null) {
+				if (from.distanceTo(safeTo) < 0.01) {
+					if (after != null) after.run();
+					return true;
+				}
+				List<Vec3> check = new ArrayList<>();
+				check.add(from);
+				addSegment(check, from, safeTo);
+				if (validatePath(mc, player, check, true)) {
+					return beginInstant(mc, player, guard, from, safeTo, after);
+				}
+			}
+		}
+		Vec3 to = standPos(mc, player, target, false);
 		if (to == null) {
 			dev.trademaster.core.RerollController.debug("raw-tp: no stand position for " + target);
 			return false;
 		}
-		Vec3 from = player.position();
 		if (from.distanceTo(to) < 0.01) {
 			if (after != null) after.run();
 			return true;
@@ -117,16 +187,22 @@ public final class SafeTeleport {
 		List<Vec3> check = new ArrayList<>();
 		check.add(from);
 		addSegment(check, from, to);
-		if (!validatePath(mc, player, check)) {
+		if (!validatePath(mc, player, check, false)) {
 			dev.trademaster.core.RerollController.debug("raw-tp: blocked " + from + " -> " + to);
 			return false;
 		}
+		return beginInstant(mc, player, guard, from, to, after);
+	}
+
+	private static boolean beginInstant(Minecraft mc, LocalPlayer player, MovementGuard guard,
+			Vec3 from, Vec3 to, @Nullable Runnable after) {
 		// one jump step: the server receives a single position packet at `to` via the
 		// vanilla client (not a multi-tick path)
 		List<Vec3> path = new ArrayList<>();
 		path.add(from);
 		path.add(to);
-		active = new SafeTeleport(player, guard, path, after);
+		List<EntitySnapshot> snapshots = snapshotEntities(mc, player, path);
+		active = new SafeTeleport(player, guard, path, after, snapshots);
 		guard.permitTp(from);
 		dev.trademaster.core.RerollController.debug("raw-tp: " + from + " -> " + to);
 		return true;
@@ -141,7 +217,7 @@ public final class SafeTeleport {
 		if (player == null || mc.level == null || mc.getConnection() == null) {
 			return false;
 		}
-		Vec3 to = standPos(mc, player, target);
+		Vec3 to = standPos(mc, player, target, false);
 		if (to == null) to = target;
 		player.setPos(to.x, to.y, to.z);
 		player.setDeltaMovement(Vec3.ZERO);
@@ -156,9 +232,21 @@ public final class SafeTeleport {
 		SafeTeleport teleport = active;
 		if (teleport == null) return true;
 		if (teleport.settling) {
-			// The vanilla client sent the final position during this tick; now it is safe
-			// to let the phase interact from there. Restore gravity only here and give
-			// the movement guard a short landing grace.
+			// The vanilla client sent the final position during this tick. Restore touched
+			// entities on the client immediately, schedule the integrated-server restore on
+			// its own thread, and keep the teleport settling until that task has run so the
+			// next phase cannot interact with a still-displaced villager/minecart.
+			if (!teleport.restoreStarted) {
+				teleport.restoreStarted = true;
+				teleport.restoreClientEntities();
+				if (teleport.queueServerRestore() && teleport.settleWaitTicks++ < SERVER_RESTORE_WAIT_TICKS) {
+					return false;
+				}
+			} else if (!teleport.serverRestoreDone) {
+				if (teleport.settleWaitTicks++ < SERVER_RESTORE_WAIT_TICKS) return false;
+			}
+			if (teleport.serverRestoreDone) teleport.restoreClientEntities();
+			teleport.entitySnapshots.clear();
 			active = null;
 			teleport.player.setNoGravity(teleport.prevNoGravity);
 			teleport.guard.finishTp(teleport.player.position());
@@ -188,13 +276,95 @@ public final class SafeTeleport {
 	public static void abort() {
 		if (active != null) {
 			active.player.setNoGravity(active.prevNoGravity);
+			active.restoreEntities();
 			dev.trademaster.core.RerollController.debug("safe-tp: aborted at " + active.player.position());
 		}
 		active = null;
 	}
 
+	/** Restores pushable entities that overlapped the path/landing to their pre-trip
+	 * positions. The client copy is restored at once; the integrated-server entity is
+	 * restored on the server thread so singleplayer rigs keep their villagers/minecarts
+	 * in place without touching server state off-thread. */
+	private void restoreEntities() {
+		if (this.entitySnapshots.isEmpty()) return;
+		this.restoreClientEntities();
+		this.queueServerRestore();
+		this.entitySnapshots.clear();
+	}
+
+	private void restoreClientEntities() {
+		if (this.entitySnapshots.isEmpty()) return;
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null) return;
+		for (EntitySnapshot snapshot : this.entitySnapshots) {
+			restoreEntity(mc.level.getEntity(snapshot.id()), snapshot);
+		}
+	}
+
+	/** Queues the integrated-server restore; true when a server task is pending. */
+	private boolean queueServerRestore() {
+		if (this.entitySnapshots.isEmpty()) return false;
+		Minecraft mc = Minecraft.getInstance();
+		var server = mc.getSingleplayerServer();
+		if (server == null || mc.level == null) return false;
+		List<EntitySnapshot> snapshots = new ArrayList<>(this.entitySnapshots);
+		ResourceKey<Level> dimension = mc.level.dimension();
+		this.serverRestoreDone = false;
+		try {
+			server.execute(() -> {
+				try {
+					ServerLevel serverLevel = server.getLevel(dimension);
+					if (serverLevel == null) return;
+					for (EntitySnapshot snapshot : snapshots) {
+						restoreEntity(serverLevel.getEntity(snapshot.id()), snapshot);
+					}
+				} catch (RuntimeException ignored) {
+					// server stopping / level unavailable: nothing left to restore
+				} finally {
+					this.serverRestoreDone = true;
+				}
+			});
+		} catch (RuntimeException ignored) {
+			this.serverRestoreDone = true;
+			return false;
+		}
+		return true;
+	}
+
+	private static void restoreEntity(@Nullable Entity entity, EntitySnapshot snapshot) {
+		if (entity == null || !entity.isAlive()) return;
+		McEntity.snapPosition(entity, snapshot.position());
+		entity.setDeltaMovement(snapshot.velocity());
+	}
+
+	private static List<EntitySnapshot> snapshotEntities(Minecraft mc, LocalPlayer player,
+			List<Vec3> path) {
+		List<EntitySnapshot> snapshots = new ArrayList<>();
+		if (mc.level == null) return snapshots;
+		Set<Integer> seen = new HashSet<>();
+		for (Vec3 point : path) {
+			AABB box = player.getBoundingBox().move(
+					point.x - player.getX(), point.y - player.getY(), point.z - player.getZ())
+					.inflate(0.05);
+			for (Entity entity : mc.level.getEntitiesOfClass(Entity.class, box,
+					e -> isTouchRestorable(player, e))) {
+				if (!seen.add(entity.getId())) continue;
+				snapshots.add(new EntitySnapshot(entity.getId(), entity.position(),
+						entity.getDeltaMovement()));
+			}
+		}
+		return snapshots;
+	}
+
+	private static boolean isTouchRestorable(LocalPlayer player, Entity entity) {
+		return entity != player && entity.isAlive() && !entity.isSpectator() && entity.isPushable()
+				&& !(entity instanceof ItemEntity) && !(entity instanceof ExperienceOrb);
+	}
+
 	/** A standable position at the target x/z, preferring the player's current floor. */
-	private static @Nullable Vec3 standPos(Minecraft mc, LocalPlayer player, Vec3 desired) {
+	private static @Nullable Vec3 standPos(Minecraft mc, LocalPlayer player, Vec3 desired,
+			boolean avoidEntities) {
 		double baseY = Math.floor(desired.y);
 		List<Double> ys = new ArrayList<>();
 		ys.add(player.getY());
@@ -207,7 +377,6 @@ public final class SafeTeleport {
 		double bestDistance = Double.MAX_VALUE;
 		int maxRing = (int) Math.ceil(STAND_RADIUS / 0.5);
 		for (int ring = 0; ring <= maxRing; ring++) {
-			double radius = ring * 0.5;
 			for (int dx = -ring; dx <= ring; dx++) {
 				for (int dz = -ring; dz <= ring; dz++) {
 					if (ring > 0 && Math.abs(dx) != ring && Math.abs(dz) != ring) continue;
@@ -221,7 +390,7 @@ public final class SafeTeleport {
 						Vec3 candidate = new Vec3(x, y, z);
 						double distance = candidate.distanceTo(desired);
 						if (distance > STAND_RADIUS || distance >= bestDistance) continue;
-						if (canStand(mc, player, candidate)) {
+						if (canStand(mc, player, candidate, avoidEntities)) {
 							best = candidate;
 							bestDistance = distance;
 						}
@@ -247,18 +416,19 @@ public final class SafeTeleport {
 		}
 	}
 
-	private static @Nullable List<Vec3> planPath(Minecraft mc, LocalPlayer player, Vec3 from, Vec3 to) {
+	private static @Nullable List<Vec3> planPath(Minecraft mc, LocalPlayer player, Vec3 from,
+			Vec3 to, boolean avoidEntities) {
 		// 1. straight line: the shortest, least visible route and unaffected by low ceilings
 		List<Vec3> candidate = new ArrayList<>();
 		candidate.add(from);
 		addSegment(candidate, from, to);
-		if (validatePath(mc, player, candidate)) return candidate;
+		if (validatePath(mc, player, candidate, avoidEntities)) return candidate;
 
 		// 2. jump arcs above one/two-block obstacles (the old route; kept as fallback)
 		double maxY = Math.max(from.y, to.y);
 		for (double lift : new double[]{1.0, 2.0}) {
 			candidate = arcPath(from, to, maxY + lift);
-			if (validatePath(mc, player, candidate)) return candidate;
+			if (validatePath(mc, player, candidate, avoidEntities)) return candidate;
 		}
 
 		// 3. sideways detours around obstacles the direct line hits
@@ -283,7 +453,7 @@ public final class SafeTeleport {
 				candidate.add(from);
 				addSegment(candidate, from, mid);
 				addSegment(candidate, mid, to);
-				if (validatePath(mc, player, candidate)) return candidate;
+				if (validatePath(mc, player, candidate, avoidEntities)) return candidate;
 			}
 		}
 		return null;
@@ -300,10 +470,11 @@ public final class SafeTeleport {
 		return path;
 	}
 
-	private static boolean validatePath(Minecraft mc, LocalPlayer player, List<Vec3> path) {
+	private static boolean validatePath(Minecraft mc, LocalPlayer player, List<Vec3> path,
+			boolean avoidEntities) {
 		if (path.size() < 2) return false;
 		for (int i = 1; i < path.size(); i++) {
-			if (!canPass(mc, player, path.get(i), i == path.size() - 1)) {
+			if (!canPass(mc, player, path.get(i), i == path.size() - 1, avoidEntities)) {
 				return false;
 			}
 		}
@@ -320,25 +491,22 @@ public final class SafeTeleport {
 	}
 
 	private static boolean canPass(Minecraft mc, LocalPlayer player, Vec3 position,
-			boolean requireFloor) {
+			boolean requireFloor, boolean avoidEntities) {
 		if (mc.level == null) return false;
 		AABB box = player.getBoundingBox().move(
 				position.x - player.getX(), position.y - player.getY(), position.z - player.getZ());
 		if (!mc.level.noCollision(box)) return false;
-		if (entityBlocked(mc, player, box)) return false;
+		if (avoidEntities && entityBlocked(mc, player, box)) return false;
 		return !requireFloor || hasFloor(mc, player, position);
 	}
 
-	/** True when the player box would overlap (or nearly overlap) a pushable entity.
-	 * Item drops and XP orbs are excluded because pickup targets intentionally sit on
-	 * them; every other pushable entity (villagers, minecarts, mobs, ...) must keep
-	 * clearance, otherwise the player pushes it away on landing. */
+	/** True when the player box would overlap (or nearly overlap) a pushable entity. Used
+	 * only by the entity-avoiding TP-to-item pass; TP-to-villager/back/fallback routes
+	 * remain block-only and rely on {@link #restoreEntities()} for touched entities. */
 	private static boolean entityBlocked(Minecraft mc, LocalPlayer player, AABB box) {
 		AABB query = box.inflate(ENTITY_CLEARANCE);
-		return !mc.level.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, query,
-				e -> e != player && e.isAlive() && !e.isSpectator() && e.isPushable()
-						&& !(e instanceof net.minecraft.world.entity.item.ItemEntity)
-						&& !(e instanceof net.minecraft.world.entity.ExperienceOrb)).isEmpty();
+		return !mc.level.getEntitiesOfClass(Entity.class, query,
+				e -> isTouchRestorable(player, e)).isEmpty();
 	}
 
 	/** True when a collision shape sits directly under the feet (within a few centimetres),
@@ -351,7 +519,8 @@ public final class SafeTeleport {
 		return !mc.level.noCollision(box);
 	}
 
-	private static boolean canStand(Minecraft mc, LocalPlayer player, Vec3 position) {
-		return canPass(mc, player, position, true);
+	private static boolean canStand(Minecraft mc, LocalPlayer player, Vec3 position,
+			boolean avoidEntities) {
+		return canPass(mc, player, position, true, avoidEntities);
 	}
 }

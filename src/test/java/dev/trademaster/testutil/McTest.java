@@ -112,4 +112,17 @@ public final class McTest {
 	private static void bindMinimal(Item item, int maxStackSize) {}
 	//?}
 	//?}
+
+	/** A stack with the FOOD component bound on 26.1+ (older versions use vanilla Items food). */
+	public static net.minecraft.world.item.ItemStack food(net.minecraft.world.item.Item item,
+			int nutrition, float saturation, boolean canAlwaysEat) {
+		//? if >=26.1 {
+		/*item.builtInRegistryHolder().bindComponents(DataComponentMap.builder()
+				.set(DataComponents.MAX_STACK_SIZE, 64)
+				.set(DataComponents.FOOD, new net.minecraft.world.food.FoodProperties(
+						nutrition, saturation, canAlwaysEat))
+				.build());*/
+		//?}
+		return new net.minecraft.world.item.ItemStack(item);
+	}
 }
