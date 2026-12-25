@@ -22,7 +22,9 @@
 			"dev.trademaster.core.DispenserMisconfiguredClientGameTest",
 			"dev.trademaster.core.SummonGateClientGameTest",
 			"dev.trademaster.core.DetectionEventModeClientGameTest",
-			"dev.trademaster.core.LecternRestockClientGameTest"
+			"dev.trademaster.core.LecternRestockClientGameTest",
+			"dev.trademaster.core.AutoEatClientGameTest",
+			"dev.trademaster.core.SafeTeleportEntityClientGameTest"
 		]
 	},
 	"depends": {

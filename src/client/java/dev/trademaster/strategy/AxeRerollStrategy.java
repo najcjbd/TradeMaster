@@ -231,9 +231,9 @@ public class AxeRerollStrategy implements RerollStrategy {
 			Vec3 target = nearest.position();
 			Vec3 returnPos = this.tpReturnPos == null ? player.position() : null;
 			boolean started = config.safeTp
-					? SafeTeleport.start(target, session.movementGuard, null)
-					: SafeTeleport.startInstant(target, session.movementGuard, null)
-							|| SafeTeleport.start(target, session.movementGuard, null);
+					? SafeTeleport.start(target, session.movementGuard, null, true)
+					: SafeTeleport.startInstant(target, session.movementGuard, null, true)
+							|| SafeTeleport.start(target, session.movementGuard, null, true);
 			if (started) {
 				this.lastPickupTarget = nearest;
 				if (returnPos != null) this.tpReturnPos = returnPos;

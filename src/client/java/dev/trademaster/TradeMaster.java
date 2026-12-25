@@ -77,6 +77,8 @@ public class TradeMaster implements ClientModInitializer {
 			}
 		});
 
+		ClientTickEvents.START_CLIENT_TICK.register(dev.trademaster.exec.AutoEat::onClientTickStart);
+
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> {
 			dev.trademaster.config.WorldScope.resetPrompt();
 			ConfigLoad.reloadEnchantments();

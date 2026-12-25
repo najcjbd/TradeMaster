@@ -262,6 +262,28 @@ class ConfigRoundTripTest {
 	}
 
 	@Test
+	void autoEatDefaultsOnAndRoundTrips() {
+		assertTrue(TradeMasterConfig.defaults().autoEat);
+		assertEquals(14, TradeMasterConfig.defaults().autoEatThreshold);
+
+		c().autoEat = false;
+		c().autoEatThreshold = 7;
+		JsonObject root = ConfigTest.write(c());
+		assertFalse(root.getAsJsonObject("antiCheat").get("autoEat").getAsBoolean());
+		assertEquals(7, root.getAsJsonObject("antiCheat").get("autoEatThreshold").getAsInt());
+
+		c().autoEat = true;
+		c().autoEatThreshold = 14;
+		ConfigTest.read(c(), root);
+		assertFalse(c().autoEat);
+		assertEquals(7, c().autoEatThreshold);
+
+		c().autoEatThreshold = 7;
+		ConfigTest.read(c(), parse("{\"antiCheat\":{\"autoEatThreshold\":99}}"));
+		assertEquals(19, c().autoEatThreshold);
+	}
+
+	@Test
 	void worldProfilesStayIsolatedAcrossWorldsAndDimensions() {
 		c().enterWorldScope("sp:world_a", Identifier.withDefaultNamespace("overworld"));
 		c().lecternPos = new BlockPos(1, 2, 3);

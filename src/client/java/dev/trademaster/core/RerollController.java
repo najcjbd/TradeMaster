@@ -572,6 +572,7 @@ public final class RerollController {
 	public static void tick(Minecraft client) {
 		dev.trademaster.config.WorldScope.sync(client);
 		dev.trademaster.exec.OffhandStageUndo.tick(client);
+		if (dev.trademaster.exec.AutoEat.tickActive(client)) return;
 		if (phase == Phase.IDLE) return;
 		SmoothRotation.renderTick();
 
@@ -773,6 +774,12 @@ public final class RerollController {
 			if (player.containerMenu instanceof ChestMenu) {
 				Interactions.closeMenuSafely(player);
 			}
+		}
+
+		// Auto-eat between actions: only when no strategy/executor/teleport owns the
+		// player, then pause the pipeline until it has eaten and restored the hotbar.
+		if (autoEatAllowed() && dev.trademaster.exec.AutoEat.maybeStart(client)) {
+			return;
 		}
 
 		// Server-friendly tp: the strategy/guardian started a small-step move. Its
@@ -2872,6 +2879,17 @@ public final class RerollController {
 		}
 	}
 
+	/** Auto-eat is allowed only between pipeline actions: never mid-lock/name/send,
+	 * mid-executor, mid-strategy, or during a safe teleport. */
+	private static boolean autoEatAllowed() {
+		if (phase == Phase.IDLE || finalizingRun()) return false;
+		if (dev.trademaster.anticheat.SafeTeleport.isActive()) return false;
+		if (detectionPending || lockInteracted) return false;
+		if (strategy != null || guardian != null) return false;
+		return lockExecutor == null && namingExecutor == null && depositor == null
+				&& dispenserCheck == null && summonPresser == null && sendAwayPresser == null;
+	}
+
 	/** A rebuild drained the needs while the run is already committed: a LOCK
 	 * purchase was sent (the server may have locked the villager) or the locked
 	 * villager is being named/sent away. Stopping now would strand it unnamed
@@ -3668,6 +3686,7 @@ public final class RerollController {
 	/** Silent stop used on disconnect: no chat, no overlay writes from foreign threads. */
 	public static void shutdown() {
 		stop(null, null);
+		dev.trademaster.exec.AutoEat.reset();
 	}
 
 	/** Repeating notices (per villager / per retry) go to the ACTION BAR instead of

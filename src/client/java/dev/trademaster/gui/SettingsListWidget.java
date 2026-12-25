@@ -209,6 +209,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		addEntry(new BoolRow("trademaster.settings.safeTp", () -> c.safeTp, v -> c.safeTp = v));
 		addEntry(new BoolRow("trademaster.settings.preventAxeBreaking", () -> c.preventAxeBreaking, v -> c.preventAxeBreaking = v));
 		addEntry(new BoolRow("trademaster.settings.stopOnPlayerMove", () -> c.stopOnPlayerMove, v -> c.stopOnPlayerMove = v));
+		addEntry(new BoolRow("trademaster.settings.autoEat", () -> c.autoEat, v -> c.autoEat = v));
+		addEntry(new IntRow("trademaster.settings.autoEatThreshold", () -> c.autoEatThreshold, v -> c.autoEatThreshold = v, 1, 19));
 		addEntry(new IntRow("trademaster.settings.placeDelay", () -> c.placeDelay, v -> c.placeDelay = v, 0, 20));
 		addEntry(new IntRow("trademaster.settings.interactDelay", () -> c.interactDelay, v -> c.interactDelay = v, 0, 20));
 

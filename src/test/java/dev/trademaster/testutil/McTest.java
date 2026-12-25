@@ -67,6 +67,16 @@ public final class McTest {
 		return tool(item, speed, maxDamage, damage, 0);
 	}
 
+	/** A stack with the FOOD component bound to the given values (headless tests). */
+	public static ItemStack food(Item item, int nutrition, float saturation, boolean canAlwaysEat) {
+		item.builtInRegistryHolder().bindComponents(DataComponentMap.builder()
+				.set(DataComponents.MAX_STACK_SIZE, 64)
+				.set(DataComponents.FOOD, new net.minecraft.world.food.FoodProperties(
+						nutrition, saturation, canAlwaysEat))
+				.build());
+		return new ItemStack(item);
+	}
+
 	/** A non-tool item (no TOOL component), so its destroy speed is the bare 1.0. */
 	public static ItemStack plain(Item item) {
 		item.builtInRegistryHolder().bindComponents(DataComponentMap.builder()

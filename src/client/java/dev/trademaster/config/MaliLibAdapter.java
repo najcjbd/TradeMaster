@@ -70,6 +70,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	private ConfigBoolean optMultiEnchantProtection;
 	private ConfigInteger optPlaceDelay, optInteractDelay;
 	private ConfigBoolean optLegit, optSlow, optTp, optTpItem, optSafeTp, optProtectAxe, optStopOnMove;
+	private ConfigBoolean optAutoEat;
+	private ConfigInteger optAutoEatThreshold;
 	private ConfigString optLecternPos, optSummonButtonPos, optSendAwayButtonPos, optDispenserPos;
 	private ConfigString optRegionOrigin, optRegionDelta;
 	private ConfigInteger optSphereRadius;
@@ -257,6 +259,10 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 				"trademaster.settings.preventAxeBreaking");
 		this.optStopOnMove = labeled(new ConfigBoolean("stopOnPlayerMove", d.stopOnPlayerMove, "", ""),
 				"trademaster.settings.stopOnPlayerMove");
+		this.optAutoEat = labeled(new ConfigBoolean("autoEat", d.autoEat, "", ""),
+				"trademaster.settings.autoEat");
+		this.optAutoEatThreshold = labeled(new ConfigInteger("autoEatThreshold", d.autoEatThreshold, 1, 19, "", ""),
+				"trademaster.settings.autoEatThreshold");
 		this.optPlaceDelay = labeled(new ConfigInteger("placeDelay", d.placeDelay, 0, 20, "", ""),
 				"trademaster.settings.placeDelay");
 		this.optInteractDelay = labeled(new ConfigInteger("interactDelay", d.interactDelay, 0, 20, "", ""),
@@ -298,6 +304,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 				this.optDisplayRolls, this.optDebugLog,
 				this.optNaming, this.optForceNamePriceOne,
 				this.optLegit, this.optSlow, this.optTp, this.optTpItem, this.optSafeTp, this.optProtectAxe, this.optStopOnMove,
+				this.optAutoEat, this.optAutoEatThreshold,
 				this.optPlaceDelay, this.optInteractDelay,
 				this.optLecternPos, this.optSummonButtonPos, this.optSendAwayButtonPos, this.optDispenserPos,
 				this.optRegionOrigin, this.optRegionDelta, this.optSphereRadius,
@@ -337,6 +344,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		this.optSafeTp.setBooleanValue(c.safeTp);
 		this.optProtectAxe.setBooleanValue(c.preventAxeBreaking);
 		this.optStopOnMove.setBooleanValue(c.stopOnPlayerMove);
+		this.optAutoEat.setBooleanValue(c.autoEat);
+		this.optAutoEatThreshold.setIntegerValue(c.autoEatThreshold);
 		this.optPlaceDelay.setIntegerValue(c.placeDelay);
 		this.optInteractDelay.setIntegerValue(c.interactDelay);
 		this.optLecternPos.setStringValue(posToString(c.lecternPos));
@@ -437,6 +446,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		c.safeTp = this.optSafeTp.getBooleanValue();
 		c.preventAxeBreaking = this.optProtectAxe.getBooleanValue();
 		c.stopOnPlayerMove = this.optStopOnMove.getBooleanValue();
+		c.autoEat = this.optAutoEat.getBooleanValue();
+		c.autoEatThreshold = this.optAutoEatThreshold.getIntegerValue();
 		c.placeDelay = this.optPlaceDelay.getIntegerValue();
 		c.interactDelay = this.optInteractDelay.getIntegerValue();
 		boolean positionsEdited = !this.snapshotLecternPos.equals(this.optLecternPos.getStringValue())
