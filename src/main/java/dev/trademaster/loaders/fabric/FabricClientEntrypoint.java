@@ -36,7 +36,10 @@ public class FabricClientEntrypoint implements ClientModInitializer {
 
 	private static void registerClientEvents() {
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
-				client.execute(TradeMasterClient.ConfigLoad::reloadEnchantments));
+				client.execute(() -> {
+					dev.trademaster.config.WorldScope.resetPrompt();
+					TradeMasterClient.ConfigLoad.reloadEnchantments();
+				}));
 
 		// stop the pipeline on disconnect; leaving it running while the
 		// integrated server tears down freezes the game; also drop any armed
@@ -45,6 +48,9 @@ public class FabricClientEntrypoint implements ClientModInitializer {
 				client.execute(() -> {
 					PositionPicker.cancel();
 					RerollController.shutdown();
+					dev.trademaster.config.WorldScope.resetPrompt();
+					dev.trademaster.config.TradeMasterConfig.INSTANCE.save();
+					dev.trademaster.config.TradeMasterConfig.INSTANCE.leaveWorldScope();
 				}));
 
 		UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {

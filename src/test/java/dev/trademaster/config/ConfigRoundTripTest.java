@@ -77,7 +77,7 @@ class ConfigRoundTripTest {
 
 		c().discountedPriceAsSalePrice = true;
 		JsonObject root = ConfigTest.write(c());
-		assertEquals(2, root.get("configVersion").getAsInt());
+		assertEquals(3, root.get("configVersion").getAsInt());
 		assertTrue(root.getAsJsonObject("mechanism").get("discountedPriceAsSalePrice").getAsBoolean());
 		// downgrade compatibility mirror: older builds read the INVERSE key
 		assertFalse(root.getAsJsonObject("mechanism").get("basePriceAsSalePrice").getAsBoolean());
@@ -183,34 +183,51 @@ class ConfigRoundTripTest {
 
 	@Test
 	void positionsIncludingDispenserRoundTrip() {
+		c().enterWorldScope("sp:rig", McIds.mc("overworld"));
 		c().lecternPos = new BlockPos(14, -60, 8);
 		c().summonButtonPos = new BlockPos(17, -58, 8);
 		c().sendAwayButtonPos = new BlockPos(15, -60, 8);
 		c().dispenserPos = new BlockPos(17, -58, 7);
+		c().grindstonePos = new BlockPos(18, -58, 8);
 		c().chestPositions.clear();
 		c().addChest(new BlockPos(14, -60, 11));
 
 		JsonObject root = ConfigTest.write(c());
-		JsonObject positions = root.getAsJsonObject("positions");
+		JsonArray profiles = root.getAsJsonArray("worldProfiles");
+		assertEquals(1, profiles.size());
+		JsonObject profile = profiles.get(0).getAsJsonObject();
+		assertEquals("sp:rig", profile.get("world").getAsString());
+		assertEquals("minecraft:overworld", profile.get("dimension").getAsString());
+		JsonObject positions = profile.getAsJsonObject("positions");
 		assertEquals(3, positions.getAsJsonArray("dispenser").size());
 		assertEquals(7, positions.getAsJsonArray("dispenser").get(2).getAsInt());
+		assertEquals(-58, profile.getAsJsonArray("grindstonePos").get(1).getAsInt());
 
 		c().lecternPos = null;
 		c().dispenserPos = null;
+		c().grindstonePos = null;
 		c().chestPositions.clear();
 		ConfigTest.read(c(), root);
+		assertFalse(c().hasActiveWorldScope());
+		assertNull(c().lecternPos);
+		assertEquals(1, c().worldProfiles.size());
+		c().enterWorldScope("sp:rig", McIds.mc("overworld"));
 		assertEquals(new BlockPos(14, -60, 8), c().lecternPos);
 		assertEquals(new BlockPos(17, -58, 7), c().dispenserPos);
+		assertEquals(new BlockPos(18, -58, 8), c().grindstonePos);
 		assertEquals(List.of(new BlockPos(14, -60, 11)), c().chestPositions);
 	}
 
 	@Test
 	void nullDispenserRoundTripsAsNull() {
+		c().enterWorldScope("sp:rig", McIds.mc("overworld"));
+		c().lecternPos = new BlockPos(1, 2, 3);
 		c().dispenserPos = null;
 		JsonObject root = ConfigTest.write(c());
-		assertTrue(root.getAsJsonObject("positions").get("dispenser").isJsonNull());
-		c().dispenserPos = new BlockPos(1, 2, 3);
+		JsonObject profile = root.getAsJsonArray("worldProfiles").get(0).getAsJsonObject();
+		assertTrue(profile.getAsJsonObject("positions").get("dispenser").isJsonNull());
 		ConfigTest.read(c(), root);
+		c().enterWorldScope("sp:rig", McIds.mc("overworld"));
 		assertNull(c().dispenserPos);
 	}
 
@@ -284,6 +301,137 @@ class ConfigRoundTripTest {
 		c().safeTp = true;
 		ConfigTest.read(c(), root);
 		assertFalse(c().safeTp);
+	}
+
+	@Test
+	void worldProfilesStayIsolatedAcrossWorldsAndDimensions() {
+		c().enterWorldScope("sp:world_a", McIds.mc("overworld"));
+		c().lecternPos = new BlockPos(1, 2, 3);
+		c().dispenserPos = new BlockPos(4, 5, 6);
+		c().addChest(new BlockPos(7, 8, 9));
+		c().villagerSphereRadius = 12;
+
+		c().enterWorldScope("sp:world_b", McIds.mc("overworld"));
+		assertNull(c().lecternPos);
+		assertNull(c().dispenserPos);
+		assertTrue(c().chestPositions.isEmpty());
+		assertEquals(8, c().villagerSphereRadius);
+		c().lecternPos = new BlockPos(20, 30, 40);
+
+		c().enterWorldScope("sp:world_a", McIds.mc("the_nether"));
+		assertNull(c().lecternPos);
+		assertNull(c().dispenserPos);
+
+		c().enterWorldScope("sp:world_a", McIds.mc("overworld"));
+		assertEquals(new BlockPos(1, 2, 3), c().lecternPos);
+		assertEquals(new BlockPos(4, 5, 6), c().dispenserPos);
+		assertEquals(List.of(new BlockPos(7, 8, 9)), c().chestPositions);
+		assertEquals(12, c().villagerSphereRadius);
+
+		JsonObject root = ConfigTest.write(c());
+		assertEquals(2, root.getAsJsonArray("worldProfiles").size());
+		ConfigTest.read(c(), root);
+		assertEquals(2, c().worldProfiles.size());
+		c().enterWorldScope("sp:world_b", McIds.mc("overworld"));
+		assertEquals(new BlockPos(20, 30, 40), c().lecternPos);
+		c().enterWorldScope("sp:world_a", McIds.mc("the_nether"));
+		assertNull(c().lecternPos);
+	}
+
+	@Test
+	void legacyPositionsWaitForAssignmentAndSurviveReload() {
+		JsonObject legacy = parse("""
+				{"configVersion":2,
+				 "positions":{"lectern":[14,-60,8],"dispenser":[17,-58,7],"chests":[[14,-60,11]],
+				   "villagerSphereRadius":10},
+				 "grindstone":{"pos":[18,-58,8]}}""");
+		ConfigTest.read(c(), legacy);
+		assertTrue(c().hasLegacyPending());
+		assertNull(c().lecternPos);
+		assertEquals(new BlockPos(14, -60, 8), c().legacyPendingProfile.lecternPos);
+		assertEquals(new BlockPos(18, -58, 8), c().legacyPendingProfile.grindstonePos);
+
+		// pending survives a save/reload before the player decides
+		JsonObject saved = ConfigTest.write(c());
+		assertTrue(saved.has("legacyPendingPositions"));
+		assertTrue(saved.getAsJsonArray("worldProfiles").isEmpty());
+		ConfigTest.read(c(), saved);
+		assertTrue(c().hasLegacyPending());
+		assertEquals(new BlockPos(17, -58, 7), c().legacyPendingProfile.dispenserPos);
+
+		// assigning binds them only to the current world; a new world stays blank
+		c().enterWorldScope("sp:world_a", McIds.mc("overworld"));
+		assertTrue(c().assignLegacyPendingToActiveWorld());
+		assertFalse(c().hasLegacyPending());
+		assertEquals(new BlockPos(14, -60, 8), c().lecternPos);
+		assertEquals(List.of(new BlockPos(14, -60, 11)), c().chestPositions);
+		c().enterWorldScope("sp:world_b", McIds.mc("overworld"));
+		assertNull(c().lecternPos);
+		assertNull(c().dispenserPos);
+		assertNull(c().grindstonePos);
+
+		// discard clears pending and writes no legacy block
+		JsonObject root = ConfigTest.write(c());
+		assertFalse(root.has("legacyPendingPositions"));
+	}
+
+	@Test
+	void profileUnknownKeysSurviveASaveAndLegacyMirrorFallsBack() {
+		JsonObject root = parse("""
+				{"configVersion":3,
+				 "worldProfiles":[{"world":"sp:rig","dimension":"minecraft:overworld","note":"keep",
+				   "positions":{"lectern":[1,2,3],"future":7}}],
+				 "legacyPendingPositions":{"extra":"p",
+				   "positions":{"lectern":[4,5,6],"pendingExtra":9}}}""");
+		ConfigTest.read(c(), root);
+		assertTrue(c().hasLegacyPending());
+		ConfigTest.writeInto(c(), root);
+		JsonObject profile = root.getAsJsonArray("worldProfiles").get(0).getAsJsonObject();
+		assertEquals("keep", profile.get("note").getAsString());
+		assertEquals(7, profile.getAsJsonObject("positions").get("future").getAsInt());
+		JsonObject pending = root.getAsJsonObject("legacyPendingPositions");
+		assertEquals("p", pending.get("extra").getAsString());
+		assertEquals(9, pending.getAsJsonObject("positions").get("pendingExtra").getAsInt());
+
+		// joining a fresh world must not replace the legacy mirror with blank fields
+		c().enterWorldScope("sp:fresh", McIds.mc("overworld"));
+		JsonObject saved = ConfigTest.write(c());
+		assertEquals(4, saved.getAsJsonObject("positions").getAsJsonArray("lectern").get(0).getAsInt());
+	}
+
+	@Test
+	void downgradedRootEditsAreReconciledOnUpgrade() {
+		JsonObject same = parse("""
+				{"configVersion":2,
+				 "worldProfiles":[{"world":"sp:rig","dimension":"minecraft:overworld",
+				   "positions":{"lectern":[1,2,3]}}],
+				 "positions":{"lectern":[1,2,3]}}""");
+		ConfigTest.read(c(), same);
+		assertEquals(1, c().worldProfiles.size());
+		assertFalse(c().hasLegacyPending());
+
+		JsonObject edited = parse("""
+				{"configVersion":2,
+				 "worldProfiles":[{"world":"sp:rig","dimension":"minecraft:overworld",
+				   "positions":{"lectern":[1,2,3]}}],
+				 "positions":{"lectern":[9,9,9]}}""");
+		ConfigTest.read(c(), edited);
+		assertTrue(c().hasLegacyPending());
+		assertEquals(new BlockPos(9, 9, 9), c().legacyPendingProfile.lecternPos);
+		assertEquals(1, c().worldProfiles.size());
+	}
+
+	@Test
+	void legacyPositionsCanBeDiscarded() {
+		JsonObject legacy = parse("{\"positions\":{\"lectern\":[1,2,3]}}");
+		ConfigTest.read(c(), legacy);
+		assertTrue(c().hasLegacyPending());
+		c().enterWorldScope("sp:world_a", McIds.mc("overworld"));
+		assertTrue(c().discardLegacyPending());
+		assertFalse(c().hasLegacyPending());
+		assertNull(c().lecternPos);
+		assertTrue(c().worldProfiles.isEmpty());
+		assertFalse(ConfigTest.write(c()).has("legacyPendingPositions"));
 	}
 
 	@Test
@@ -543,7 +691,8 @@ class ConfigRoundTripTest {
 		assertEquals(20, c().professionHealCap);
 		assertEquals(20, c().placeDelay);
 		assertEquals(0, c().interactDelay);
-		assertEquals(64, c().villagerSphereRadius);
+		assertTrue(c().hasLegacyPending());
+		assertEquals(64, c().legacyPendingProfile.villagerSphereRadius);
 	}
 
 	@Test

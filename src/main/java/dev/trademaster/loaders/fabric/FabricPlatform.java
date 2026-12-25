@@ -65,6 +65,7 @@ public class FabricPlatform implements TradeMasterPlatform {
 			dev.trademaster.compat.MaliLibSupport.register();
 		}
 		RerollController.tick(client);
+		dev.trademaster.config.WorldScope.promptLegacyIfNeeded(client);
 		while (this.openMenuKey != null && this.openMenuKey.consumeClick()) {
 			// the screen's lists assume an in-game world: don't open it from the
 			// title/menu screens

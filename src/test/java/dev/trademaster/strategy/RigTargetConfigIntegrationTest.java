@@ -78,6 +78,8 @@ class RigTargetConfigIntegrationTest {
 		assertEquals(key("minecraft:farmer"), RigTarget.professionKey());
 		assertTrue(RigTarget.professionKnown());
 		assertTrue(RigTarget.isJobSiteBlock(RigTarget.workBlock()));
+		c().enterWorldScope("sp:test", McIds.mc("overworld"));
+		c().assignLegacyPendingToActiveWorld();
 		assertEquals(new BlockPos(17, -58, 7), c().dispenserPos);
 
 		// the profession gate follows the config

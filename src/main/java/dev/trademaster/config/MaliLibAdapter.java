@@ -74,6 +74,7 @@ public class MaliLibAdapter implements IConfigHandler {
 	private String snapshotLecternPos = "", snapshotSummonPos = "", snapshotSendAwayPos = "", snapshotDispenserPos = "";
 	private String snapshotRegionOrigin = "", snapshotRegionDelta = "";
 	private String snapshotGrindstonePos = "", snapshotCurseDropDir = "", snapshotCustomCurses = "";
+	private int snapshotSphereRadius = 8;
 
 	private MaliLibAdapter() {}
 
@@ -308,6 +309,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		this.optGrindstone.setBooleanValue(c.grindstoneEnabled);
 		this.optGrindstoneOpenRetries.setIntegerValue(c.grindstoneOpenRetries);
 		setStr(this.optGrindstonePos, posToString(c.grindstonePos));
+		this.snapshotSphereRadius = this.optSphereRadius.getIntegerValue();
 		setStr(this.optCurseDropDir, directionToString(c.curseDropYaw, c.curseDropPitch));
 		setStr(this.optCustomCurses, String.join(", ", c.customCurseEnchantments));
 		this.snapshotLecternPos = this.optLecternPos.getStringValue();
@@ -385,18 +387,32 @@ public class MaliLibAdapter implements IConfigHandler {
 		c.stopOnPlayerMove = this.optStopOnMove.getBooleanValue();
 		c.placeDelay = this.optPlaceDelay.getIntegerValue();
 		c.interactDelay = this.optInteractDelay.getIntegerValue();
-		applyPosIfEdited(this.optLecternPos, this.snapshotLecternPos, c.lecternPos, v -> c.lecternPos = v, true, true);
-		applyPosIfEdited(this.optSummonButtonPos, this.snapshotSummonPos, c.summonButtonPos, v -> c.summonButtonPos = v, true, true);
-		applyPosIfEdited(this.optSendAwayButtonPos, this.snapshotSendAwayPos, c.sendAwayButtonPos, v -> c.sendAwayButtonPos = v, true, true);
-		applyPosIfEdited(this.optDispenserPos, this.snapshotDispenserPos, c.dispenserPos, v -> c.dispenserPos = v, true, false);
-		applyPosIfEdited(this.optRegionOrigin, this.snapshotRegionOrigin, c.villagerRegionOrigin, v -> c.villagerRegionOrigin = v, true, false);
-		if (!this.snapshotRegionDelta.equals(this.optRegionDelta.getStringValue())) {
-			applyDelta(this.optRegionDelta, c.villagerRegionDelta, v -> c.villagerRegionDelta = v);
+		boolean positionsEdited = !this.snapshotLecternPos.equals(this.optLecternPos.getStringValue())
+				|| !this.snapshotSummonPos.equals(this.optSummonButtonPos.getStringValue())
+				|| !this.snapshotSendAwayPos.equals(this.optSendAwayButtonPos.getStringValue())
+				|| !this.snapshotDispenserPos.equals(this.optDispenserPos.getStringValue())
+				|| !this.snapshotRegionOrigin.equals(this.optRegionOrigin.getStringValue())
+				|| !this.snapshotRegionDelta.equals(this.optRegionDelta.getStringValue())
+				|| !this.snapshotGrindstonePos.equals(this.optGrindstonePos.getStringValue())
+				|| this.snapshotSphereRadius != this.optSphereRadius.getIntegerValue();
+		if (c.hasActiveWorldScope()) {
+			applyPosIfEdited(this.optLecternPos, this.snapshotLecternPos, c.lecternPos, v -> c.lecternPos = v, true, true);
+			applyPosIfEdited(this.optSummonButtonPos, this.snapshotSummonPos, c.summonButtonPos, v -> c.summonButtonPos = v, true, true);
+			applyPosIfEdited(this.optSendAwayButtonPos, this.snapshotSendAwayPos, c.sendAwayButtonPos, v -> c.sendAwayButtonPos = v, true, true);
+			applyPosIfEdited(this.optDispenserPos, this.snapshotDispenserPos, c.dispenserPos, v -> c.dispenserPos = v, true, false);
+			applyPosIfEdited(this.optRegionOrigin, this.snapshotRegionOrigin, c.villagerRegionOrigin, v -> c.villagerRegionOrigin = v, true, false);
+			if (!this.snapshotRegionDelta.equals(this.optRegionDelta.getStringValue())) {
+				applyDelta(this.optRegionDelta, c.villagerRegionDelta, v -> c.villagerRegionDelta = v);
+			}
+			if (this.snapshotSphereRadius != this.optSphereRadius.getIntegerValue()) {
+				c.villagerSphereRadius = this.optSphereRadius.getIntegerValue();
+			}
+			applyPosIfEdited(this.optGrindstonePos, this.snapshotGrindstonePos, c.grindstonePos, v -> c.grindstonePos = v, true, false);
+		} else if (positionsEdited) {
+			chatRed("trademaster.message.positions_world_only");
 		}
-		c.villagerSphereRadius = this.optSphereRadius.getIntegerValue();
 		c.grindstoneEnabled = this.optGrindstone.getBooleanValue();
 		c.grindstoneOpenRetries = this.optGrindstoneOpenRetries.getIntegerValue();
-		applyPosIfEdited(this.optGrindstonePos, this.snapshotGrindstonePos, c.grindstonePos, v -> c.grindstonePos = v, true, false);
 		if (!this.snapshotCurseDropDir.equals(this.optCurseDropDir.getStringValue())) {
 			String text = this.optCurseDropDir.getStringValue();
 			if (text == null || text.isBlank()) {
@@ -474,6 +490,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		boolean basis = TradeMasterConfig.INSTANCE.discountedPriceAsSalePrice;
 		boolean hunt = TradeMasterConfig.INSTANCE.huntCheaper;
 		ConfigPersistence.load(TradeMasterConfig.INSTANCE);
+		WorldScope.sync(Minecraft.getInstance());
 		if (RerollController.isRunning()) {
 			TradeMasterConfig.INSTANCE.discountedPriceAsSalePrice = basis;
 			TradeMasterConfig.INSTANCE.huntCheaper = hunt && TradeMasterConfig.INSTANCE.huntCheaper;

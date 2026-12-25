@@ -40,6 +40,7 @@ public final class TradeMasterClient {
 		public static void reloadEnchantments() {
 			initialLoad();
 			Minecraft client = Minecraft.getInstance();
+			dev.trademaster.config.WorldScope.sync(client);
 			if (client.level != null) {
 				int raised = TradeMasterConfig.INSTANCE
 						.syncEnchantmentsFromRegistry(McRegistry.enchantments(client.level));

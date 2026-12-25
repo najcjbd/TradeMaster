@@ -53,8 +53,13 @@ public class TradeMasterScreen extends Screen {
 	private VillagersListWidget villagersList;
 
 	public TradeMasterScreen(@Nullable Screen parent) {
+		this(parent, Tab.ENCHANTMENTS);
+	}
+
+	public TradeMasterScreen(@Nullable Screen parent, Tab initialTab) {
 		super(McText.literal("Trade Master"));
 		this.parent = parent;
+		this.tab = initialTab == null ? Tab.ENCHANTMENTS : initialTab;
 	}
 
 	@Override
@@ -186,6 +191,9 @@ public class TradeMasterScreen extends Screen {
 	@Override
 	public void tick() {
 		super.tick();
+		if (this.settingsList != null && this.settingsList.scopeChanged()) {
+			this.pendingRebuild = true;
+		}
 		if (this.pendingRebuild) {
 			this.pendingRebuild = false;
 			//? if >=1.19 {

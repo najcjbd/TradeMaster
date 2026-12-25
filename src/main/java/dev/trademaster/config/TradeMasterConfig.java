@@ -128,7 +128,8 @@ public final class TradeMasterConfig {
 	public static boolean pendingUnprovenAppliesHere(PendingUnproven entry, @Nullable String currentWorld,
 			@Nullable ResourceLocation currentDimension) {
 		boolean worldMatches = entry.world == null || currentWorld == null
-				|| entry.world.equals(currentWorld);
+				|| entry.world.equals(currentWorld)
+				|| ("sp:*".equals(entry.world) && currentWorld.startsWith("sp:"));
 		boolean dimensionMatches = entry.dimension == null
 				|| entry.dimension.equals(currentDimension);
 		return worldMatches && dimensionMatches;
@@ -234,6 +235,220 @@ public final class TradeMasterConfig {
 	public static final int MAX_AIR_ITEMS = 1024;
 	public static final int MAX_GOODS = 1024;
 
+	/** Upper bound for stored per-world/server coordinate profiles (a hand-edited file
+	 * must not make every config read/save unbounded). */
+	public static final int MAX_WORLD_PROFILES = 512;
+
+	/** Coordinate profiles keyed by exact (world/server key, dimension). The live position
+	 * fields below are a view of the active profile while in a world; leaving a world
+	 * clears them so a new world never inherits another world's coordinates. */
+	public final List<WorldProfile> worldProfiles = new ArrayList<>();
+	/** Coordinates read from a pre-profile config file, waiting for the user to say which
+	 * world/server they belong to (or discard them). */
+	public @Nullable WorldProfile legacyPendingProfile = null;
+	private @Nullable String activeWorldKey = null;
+	private @Nullable ResourceLocation activeDimension = null;
+	private transient @Nullable WorldProfile activeProfile = null;
+	/** Last bound profile's position snapshot, kept for the legacy root mirror after
+	 * leaving a world so a downgrade still sees the last played world's coordinates. */
+	private transient @Nullable WorldProfile lastMirrorProfile = null;
+
+	/** One world/server+dimension set of coordinates. */
+	public static final class WorldProfile {
+		public @Nullable String world;
+		public @Nullable ResourceLocation dimension;
+		public @Nullable BlockPos lecternPos;
+		public @Nullable BlockPos summonButtonPos;
+		public @Nullable BlockPos sendAwayButtonPos;
+		public @Nullable BlockPos dispenserPos;
+		public @Nullable BlockPos grindstonePos;
+		public @Nullable BlockPos villagerRegionOrigin;
+		public @Nullable BlockPos villagerRegionDelta;
+		public final List<BlockPos> chestPositions = new ArrayList<>();
+		public int villagerSphereRadius = 8;
+
+		public WorldProfile(@Nullable String world, @Nullable ResourceLocation dimension) {
+			this.world = world;
+			this.dimension = dimension;
+		}
+
+		public boolean hasAnyPosition() {
+			return this.lecternPos != null || this.summonButtonPos != null
+					|| this.sendAwayButtonPos != null || this.dispenserPos != null
+					|| this.grindstonePos != null || this.villagerRegionOrigin != null
+					|| this.villagerRegionDelta != null || !this.chestPositions.isEmpty()
+					|| this.villagerSphereRadius != 8;
+		}
+
+		public void loadInto(TradeMasterConfig c) {
+			c.lecternPos = this.lecternPos;
+			c.summonButtonPos = this.summonButtonPos;
+			c.sendAwayButtonPos = this.sendAwayButtonPos;
+			c.dispenserPos = this.dispenserPos;
+			c.grindstonePos = this.grindstonePos;
+			c.villagerRegionOrigin = this.villagerRegionOrigin;
+			c.villagerRegionDelta = this.villagerRegionDelta;
+			c.chestPositions.clear();
+			for (BlockPos pos : this.chestPositions) {
+				if (pos != null) c.chestPositions.add(pos.immutable());
+			}
+			c.villagerSphereRadius = Math.max(1, Math.min(64, this.villagerSphereRadius));
+		}
+
+		public void captureFrom(TradeMasterConfig c) {
+			this.lecternPos = c.lecternPos;
+			this.summonButtonPos = c.summonButtonPos;
+			this.sendAwayButtonPos = c.sendAwayButtonPos;
+			this.dispenserPos = c.dispenserPos;
+			this.grindstonePos = c.grindstonePos;
+			this.villagerRegionOrigin = c.villagerRegionOrigin;
+			this.villagerRegionDelta = c.villagerRegionDelta;
+			this.chestPositions.clear();
+			for (BlockPos pos : c.chestPositions) {
+				if (pos != null) this.chestPositions.add(pos.immutable());
+			}
+			this.villagerSphereRadius = Math.max(1, Math.min(64, c.villagerSphereRadius));
+		}
+
+		public void copyPositionsFrom(WorldProfile other) {
+			this.lecternPos = other.lecternPos;
+			this.summonButtonPos = other.summonButtonPos;
+			this.sendAwayButtonPos = other.sendAwayButtonPos;
+			this.dispenserPos = other.dispenserPos;
+			this.grindstonePos = other.grindstonePos;
+			this.villagerRegionOrigin = other.villagerRegionOrigin;
+			this.villagerRegionDelta = other.villagerRegionDelta;
+			this.chestPositions.clear();
+			for (BlockPos pos : other.chestPositions) {
+				if (pos != null) this.chestPositions.add(pos.immutable());
+			}
+			this.villagerSphereRadius = Math.max(1, Math.min(64, other.villagerSphereRadius));
+		}
+	}
+
+	public @Nullable WorldProfile findWorldProfile(@Nullable String world, @Nullable ResourceLocation dimension) {
+		if (world == null) return null;
+		for (WorldProfile p : this.worldProfiles) {
+			if (p != null && world.equals(p.world)
+					&& java.util.Objects.equals(dimension, p.dimension)) {
+				return p;
+			}
+		}
+		return null;
+	}
+
+	public @Nullable String activeWorldKey() { return this.activeWorldKey; }
+	public @Nullable ResourceLocation activeDimension() { return this.activeDimension; }
+	public @Nullable WorldProfile activeWorldProfile() { return this.activeProfile; }
+	public @Nullable WorldProfile lastMirrorProfile() { return this.lastMirrorProfile; }
+	public boolean hasActiveWorldScope() { return this.activeWorldKey != null && this.activeProfile != null; }
+	public @Nullable String activeScopeLabel() {
+		if (this.activeWorldKey == null) return null;
+		return this.activeWorldKey + " / " + (this.activeDimension == null ? "?" : this.activeDimension.toString());
+	}
+
+	/** Captures the live position fields into the active profile (if any). A profile
+	 * for a newly visited world is stored only once it has coordinates, so browsing
+	 * many worlds does not fill the profile table with blank entries. */
+	public void captureActiveProfile() {
+		if (this.activeWorldKey == null || this.activeProfile == null) return;
+		this.activeProfile.captureFrom(this);
+		if (!this.activeProfile.hasAnyPosition()
+				|| this.worldProfiles.contains(this.activeProfile)) return;
+		if (this.worldProfiles.size() >= MAX_WORLD_PROFILES) {
+			int empty = -1;
+			for (int i = 0; i < this.worldProfiles.size(); i++) {
+				WorldProfile existing = this.worldProfiles.get(i);
+				if (existing == null || !existing.hasAnyPosition()) {
+					empty = i;
+					break;
+				}
+			}
+			if (empty >= 0) {
+				this.worldProfiles.remove(empty);
+			} else if (!this.worldProfiles.isEmpty()) {
+				this.worldProfiles.remove(0);
+			}
+		}
+		this.worldProfiles.add(this.activeProfile);
+	}
+
+	/** Binds the live position fields to the profile for this world/server+dimension;
+	 * a world with no profile gets blank coordinates (never another world's values). */
+	public void enterWorldScope(@Nullable String world, @Nullable ResourceLocation dimension) {
+		ResourceLocation dim = world == null || dimension == null ? null : dimension;
+		if (java.util.Objects.equals(this.activeWorldKey, world)
+				&& java.util.Objects.equals(this.activeDimension, dim)) return;
+		captureActiveProfile();
+		if (world == null || dim == null) {
+			this.activeWorldKey = null;
+			this.activeDimension = null;
+			this.activeProfile = null;
+			clearLivePositions();
+			return;
+		}
+		this.activeWorldKey = world;
+		this.activeDimension = dim;
+		WorldProfile profile = findWorldProfile(world, dim);
+		if (profile == null) profile = new WorldProfile(world, dim);
+		this.activeProfile = profile;
+		profile.loadInto(this);
+	}
+
+	/** Saves the active profile and clears the live position view on disconnect. */
+	public void leaveWorldScope() {
+		captureActiveProfile();
+		if (this.activeProfile != null) {
+			WorldProfile snapshot = new WorldProfile(null, null);
+			snapshot.copyPositionsFrom(this.activeProfile);
+			this.lastMirrorProfile = snapshot;
+		}
+		this.activeWorldKey = null;
+		this.activeDimension = null;
+		this.activeProfile = null;
+		clearLivePositions();
+	}
+
+	/** Drops runtime context state after the model is read from disk. */
+	public void resetWorldScopeRuntime() {
+		this.activeWorldKey = null;
+		this.activeDimension = null;
+		this.activeProfile = null;
+		this.lastMirrorProfile = null;
+		clearLivePositions();
+	}
+
+	private void clearLivePositions() {
+		this.lecternPos = null;
+		this.summonButtonPos = null;
+		this.sendAwayButtonPos = null;
+		this.dispenserPos = null;
+		this.grindstonePos = null;
+		this.villagerRegionOrigin = null;
+		this.villagerRegionDelta = null;
+		this.chestPositions.clear();
+		this.villagerSphereRadius = 8;
+	}
+
+	public boolean hasLegacyPending() {
+		return this.legacyPendingProfile != null && this.legacyPendingProfile.hasAnyPosition();
+	}
+
+	/** Copies the legacy pending coordinates into the current world/server profile. */
+	public boolean assignLegacyPendingToActiveWorld() {
+		if (!hasActiveWorldScope() || this.legacyPendingProfile == null) return false;
+		this.activeProfile.copyPositionsFrom(this.legacyPendingProfile);
+		this.activeProfile.loadInto(this);
+		this.legacyPendingProfile = null;
+		return true;
+	}
+
+	public boolean discardLegacyPending() {
+		if (this.legacyPendingProfile == null) return false;
+		this.legacyPendingProfile = null;
+		return true;
+	}
+
 	/** Adds a chest unless it is already bound or the list is full. */
 	public boolean addChest(BlockPos pos) {
 		if (pos == null || this.chestPositions.size() >= MAX_CHESTS) return false;
@@ -325,6 +540,7 @@ public final class TradeMasterConfig {
 
 	public void save() {
 		if (this.batchSave) return;
+		captureActiveProfile();
 		ConfigPersistence.save(this);
 	}
 

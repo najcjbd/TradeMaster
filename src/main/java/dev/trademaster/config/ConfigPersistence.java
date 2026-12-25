@@ -28,7 +28,10 @@ import java.util.Map;
 public final class ConfigPersistence {
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	private static final int CONFIG_VERSION = 2;
+	private static final int CONFIG_VERSION = 3;
+	/** Version in which discountedPriceAsSalePrice renamed basePriceAsSalePrice; the
+	 * migration check must stay pinned to that version, not follow CONFIG_VERSION. */
+	private static final int PRICE_BASIS_VERSION = 2;
 
 	/** The top-level section keys this file uses. A file that predates sections stored
 	 * the same keys at the top level, so a flat root must never be read as data (an
@@ -225,10 +228,25 @@ public final class ConfigPersistence {
 		JsonObject positions = sectionOrRoot(root, "positions");
 		if (arraySize(positions, "chests") > TradeMasterConfig.MAX_CHESTS) return true;
 		JsonObject villagers = sectionOrRoot(root, "villagers");
-		return arraySize(villagers, "nonTradeableProfessions") > TradeMasterConfig.MAX_NON_TRADEABLE;
+		if (arraySize(villagers, "nonTradeableProfessions") > TradeMasterConfig.MAX_NON_TRADEABLE) return true;
+		JsonElement profilesElement = root.get("worldProfiles");
+		if (profilesElement != null && profilesElement.isJsonArray()) {
+			JsonArray profiles = profilesElement.getAsJsonArray();
+			if (profiles.size() > TradeMasterConfig.MAX_WORLD_PROFILES) return true;
+			for (JsonElement profile : profiles) {
+				if (profile == null || !profile.isJsonObject()) continue;
+				if (arraySize(getSection(profile.getAsJsonObject(), "positions"), "chests") > TradeMasterConfig.MAX_CHESTS) {
+					return true;
+				}
+			}
+		}
+		JsonObject legacyPending = getSection(root, "legacyPendingPositions");
+		return legacyPending != null
+				&& arraySize(getSection(legacyPending, "positions"), "chests") > TradeMasterConfig.MAX_CHESTS;
 	}
 
-	private static int arraySize(JsonObject root, String key) {
+	private static int arraySize(@Nullable JsonObject root, String key) {
+		if (root == null) return 0;
 		JsonElement e = root.get(key);
 		return e != null && e.isJsonArray() ? e.getAsJsonArray().size() : 0;
 	}
@@ -263,6 +281,7 @@ public final class ConfigPersistence {
 	/** Serialises the model into {@code root} (merging, see {@link #save}). Package-private
 	 * so a test can round-trip the model through JSON without a FabricLoader config dir. */
 	static void writeFrom(TradeMasterConfig c, JsonObject root) {
+		c.captureActiveProfile();
 		root.addProperty("configVersion", CONFIG_VERSION);
 
 		JsonObject mechanism = sectionForWrite(root, "mechanism");
@@ -337,20 +356,49 @@ public final class ConfigPersistence {
 			root.add("pendingUnproven", wrapper);
 		}
 
-		JsonObject positions = sectionForWrite(root, "positions");
-		positions.add("lectern", writePos(c.lecternPos));
-		positions.add("summonButton", writePos(c.summonButtonPos));
-		positions.add("sendAwayButton", writePos(c.sendAwayButtonPos));
-		positions.add("dispenser", writePos(c.dispenserPos));
-		positions.add("villagerRegionOrigin", writePos(c.villagerRegionOrigin));
-		positions.add("villagerRegionDelta", writePos(c.villagerRegionDelta));
-		positions.addProperty("villagerSphereRadius", c.villagerSphereRadius);
-		JsonArray chests = new JsonArray();
-		for (net.minecraft.core.BlockPos chest : c.chestPositions) {
-			chests.add(writePos(chest));
+		JsonArray oldProfiles = root.has("worldProfiles") && root.get("worldProfiles").isJsonArray()
+				? root.getAsJsonArray("worldProfiles") : null;
+		JsonArray profileArray = new JsonArray();
+		for (TradeMasterConfig.WorldProfile profile : c.worldProfiles) {
+			if (profile == null || profile.world == null || profile.world.isBlank()
+					|| profile.dimension == null) continue;
+			if (profileArray.size() >= TradeMasterConfig.MAX_WORLD_PROFILES) break;
+			profileArray.add(writeWorldProfile(profile,
+					findWorldProfileJson(oldProfiles, profile.world, profile.dimension)));
 		}
-		positions.add("chests", chests);
-		root.add("positions", positions);
+		root.add("worldProfiles", profileArray);
+		TradeMasterConfig.WorldProfile legacyPending = c.hasLegacyPending() ? c.legacyPendingProfile : null;
+		if (legacyPending != null) {
+			root.add("legacyPendingPositions", writeWorldProfileBody(legacyPending, false,
+					getSection(root, "legacyPendingPositions")));
+		} else {
+			root.remove("legacyPendingPositions");
+		}
+		TradeMasterConfig.WorldProfile active = c.activeWorldProfile();
+		TradeMasterConfig.WorldProfile mirror;
+		if (active != null && (active.hasAnyPosition() || legacyPending == null)) {
+			mirror = active;
+		} else if (legacyPending != null) {
+			mirror = legacyPending;
+		} else {
+			mirror = c.lastMirrorProfile();
+		}
+		if (mirror != null) {
+			JsonObject positions = sectionForWrite(root, "positions");
+			positions.add("lectern", writePos(mirror.lecternPos));
+			positions.add("summonButton", writePos(mirror.summonButtonPos));
+			positions.add("sendAwayButton", writePos(mirror.sendAwayButtonPos));
+			positions.add("dispenser", writePos(mirror.dispenserPos));
+			positions.add("villagerRegionOrigin", writePos(mirror.villagerRegionOrigin));
+			positions.add("villagerRegionDelta", writePos(mirror.villagerRegionDelta));
+			positions.addProperty("villagerSphereRadius", mirror.villagerSphereRadius);
+			JsonArray chests = new JsonArray();
+			for (net.minecraft.core.BlockPos chest : mirror.chestPositions) {
+				chests.add(writePos(chest));
+			}
+			positions.add("chests", chests);
+			root.add("positions", positions);
+		}
 
 		JsonObject villagers = sectionForWrite(root, "villagers");
 		villagers.addProperty("workBlock", c.workBlockId);
@@ -364,7 +412,7 @@ public final class ConfigPersistence {
 
 		JsonObject grindstone = sectionForWrite(root, "grindstone");
 		grindstone.addProperty("enabled", c.grindstoneEnabled);
-		grindstone.add("pos", writePos(c.grindstonePos));
+		if (mirror != null) grindstone.add("pos", writePos(mirror.grindstonePos));
 		grindstone.addProperty("openRetries", c.grindstoneOpenRetries);
 		// the section object is REUSED from disk, so a nulled direction must be REMOVED:
 		// skipping the write would leave the old key in place and re-emit it forever
@@ -438,6 +486,138 @@ public final class ConfigPersistence {
 		root.add("hotkeys", hotkeys);
 	}
 
+	private static boolean matchesAnyProfile(java.util.List<TradeMasterConfig.WorldProfile> profiles,
+			TradeMasterConfig.WorldProfile candidate) {
+		for (TradeMasterConfig.WorldProfile profile : profiles) {
+			if (profile != null && samePositions(profile, candidate)) return true;
+		}
+		return false;
+	}
+
+	private static boolean samePositions(TradeMasterConfig.WorldProfile a, TradeMasterConfig.WorldProfile b) {
+		return java.util.Objects.equals(a.lecternPos, b.lecternPos)
+				&& java.util.Objects.equals(a.summonButtonPos, b.summonButtonPos)
+				&& java.util.Objects.equals(a.sendAwayButtonPos, b.sendAwayButtonPos)
+				&& java.util.Objects.equals(a.dispenserPos, b.dispenserPos)
+				&& java.util.Objects.equals(a.grindstonePos, b.grindstonePos)
+				&& java.util.Objects.equals(a.villagerRegionOrigin, b.villagerRegionOrigin)
+				&& java.util.Objects.equals(a.villagerRegionDelta, b.villagerRegionDelta)
+				&& a.villagerSphereRadius == b.villagerSphereRadius
+				&& a.chestPositions.equals(b.chestPositions);
+	}
+
+	private static void clampProfile(TradeMasterConfig.WorldProfile p) {
+		p.villagerSphereRadius = Math.max(1, Math.min(64, p.villagerSphereRadius));
+		if (p.villagerRegionDelta != null
+				&& (Math.abs(p.villagerRegionDelta.getX()) > 64
+				|| Math.abs(p.villagerRegionDelta.getY()) > 64
+				|| Math.abs(p.villagerRegionDelta.getZ()) > 64)) {
+			p.villagerRegionDelta = null;
+		}
+		while (p.chestPositions.size() > TradeMasterConfig.MAX_CHESTS) {
+			p.chestPositions.remove(p.chestPositions.size() - 1);
+		}
+	}
+
+	private static TradeMasterConfig.WorldProfile readPositionsProfile(@Nullable JsonObject positions,
+			@Nullable String world, @Nullable ResourceLocation dimension) {
+		TradeMasterConfig.WorldProfile profile = new TradeMasterConfig.WorldProfile(world, dimension);
+		if (positions != null) {
+			if (positions.has("lectern")) profile.lecternPos = readPos(positions.get("lectern"));
+			if (positions.has("summonButton")) profile.summonButtonPos = readPos(positions.get("summonButton"));
+			if (positions.has("sendAwayButton")) profile.sendAwayButtonPos = readPos(positions.get("sendAwayButton"));
+			if (positions.has("dispenser")) profile.dispenserPos = readPos(positions.get("dispenser"));
+			if (positions.has("villagerRegionOrigin")) profile.villagerRegionOrigin = readPos(positions.get("villagerRegionOrigin"));
+			if (positions.has("villagerRegionDelta")) profile.villagerRegionDelta = readPos(positions.get("villagerRegionDelta"));
+			profile.villagerSphereRadius = readInt(positions, "villagerSphereRadius", 8);
+			JsonElement chests = positions.get("chests");
+			if (chests != null && chests.isJsonArray()) {
+				for (JsonElement e : chests.getAsJsonArray()) {
+					if (profile.chestPositions.size() >= TradeMasterConfig.MAX_CHESTS) {
+						TradeMasterClient.LOGGER.warn("Ignoring chests beyond the first {} in a world coordinate profile",
+								TradeMasterConfig.MAX_CHESTS);
+						break;
+					}
+					BlockPos pos = readPos(e);
+					if (pos != null && !profile.chestPositions.contains(pos)) {
+						profile.chestPositions.add(pos);
+					}
+				}
+			}
+		}
+		clampProfile(profile);
+		return profile;
+	}
+
+	private static TradeMasterConfig.WorldProfile readProfileBody(JsonObject o) {
+		String world = o.has("world") && o.get("world").isJsonPrimitive()
+				? o.get("world").getAsString().trim() : null;
+		if (world != null && world.isEmpty()) world = null;
+		String dimensionText = o.has("dimension") && o.get("dimension").isJsonPrimitive()
+				? o.get("dimension").getAsString().trim() : null;
+		ResourceLocation dimension = dimensionText == null || dimensionText.isEmpty()
+				? null : TradeMasterConfig.parseId(dimensionText);
+		TradeMasterConfig.WorldProfile profile =
+				readPositionsProfile(getSection(o, "positions"), world, dimension);
+		if (o.has("grindstonePos")) profile.grindstonePos = readPos(o.get("grindstonePos"));
+		return profile;
+	}
+
+	private static @Nullable JsonObject findWorldProfileJson(@Nullable JsonArray array,
+			@Nullable String world, @Nullable ResourceLocation dimension) {
+		if (array == null || world == null) return null;
+		String dimText = dimension == null ? null : dimension.toString();
+		for (JsonElement element : array) {
+			if (element == null || !element.isJsonObject()) continue;
+			JsonObject o = element.getAsJsonObject();
+			String w = o.has("world") && o.get("world").isJsonPrimitive()
+					? o.get("world").getAsString().trim() : null;
+			String d = o.has("dimension") && o.get("dimension").isJsonPrimitive()
+					? o.get("dimension").getAsString().trim() : null;
+			if (world.equals(w) && java.util.Objects.equals(dimText, d)) return o;
+		}
+		return null;
+	}
+
+	private static JsonObject writeWorldProfileBody(TradeMasterConfig.WorldProfile p, boolean includeContext,
+			@Nullable JsonObject existing) {
+		JsonObject o = existing != null ? existing : new JsonObject();
+		if (includeContext) {
+			if (p.world != null) o.addProperty("world", p.world);
+			else o.remove("world");
+			if (p.dimension != null) o.addProperty("dimension", p.dimension.toString());
+			else o.remove("dimension");
+		} else {
+			o.remove("world");
+			o.remove("dimension");
+		}
+		JsonObject positions = getSection(o, "positions");
+		if (positions == null) {
+			positions = new JsonObject();
+			o.add("positions", positions);
+		}
+		positions.add("lectern", writePos(p.lecternPos));
+		positions.add("summonButton", writePos(p.summonButtonPos));
+		positions.add("sendAwayButton", writePos(p.sendAwayButtonPos));
+		positions.add("dispenser", writePos(p.dispenserPos));
+		positions.add("villagerRegionOrigin", writePos(p.villagerRegionOrigin));
+		positions.add("villagerRegionDelta", writePos(p.villagerRegionDelta));
+		positions.addProperty("villagerSphereRadius", p.villagerSphereRadius);
+		JsonArray chests = new JsonArray();
+		for (BlockPos chest : p.chestPositions) {
+			if (chest != null) chests.add(writePos(chest));
+		}
+		positions.add("chests", chests);
+		o.add("positions", positions);
+		o.add("grindstonePos", writePos(p.grindstonePos));
+		return o;
+	}
+
+	private static JsonObject writeWorldProfile(TradeMasterConfig.WorldProfile p,
+			@Nullable JsonObject existing) {
+		return writeWorldProfileBody(p, true, existing);
+	}
+
 	/** Reads {@code root} into the model (see {@link #load}). Package-private so a test can
 	 * round-trip the model through JSON without a FabricLoader config dir. */
 	private static void readPendingUnproven(TradeMasterConfig c, JsonObject pending) {
@@ -455,6 +635,9 @@ public final class ConfigPersistence {
 			}
 		}
 		if (targets.isEmpty()) return;
+		// older builds produced the broken singleplayer key "sp:." (Path "."); keep
+		// those skips matching any singleplayer world instead of losing them
+		if ("sp:.".equals(world) || "sp:".equals(world)) world = "sp:*";
 		TradeMasterConfig.PendingUnproven entry = c.pendingUnprovenEntry(
 				world == null || world.isEmpty() ? null : world,
 				dimension == null ? null : TradeMasterConfig.parseId(dimension));
@@ -471,7 +654,7 @@ public final class ConfigPersistence {
 			c.minLockEmeralds = readInt(mechanism, "minLockEmeralds", c.minLockEmeralds);
 			boolean hasNewBasis = isBoolean(mechanism, "discountedPriceAsSalePrice");
 			boolean hasOldBasis = isBoolean(mechanism, "basePriceAsSalePrice");
-			if (hasNewBasis && hasOldBasis && fileVersion < CONFIG_VERSION) {
+			if (hasNewBasis && hasOldBasis && fileVersion < PRICE_BASIS_VERSION) {
 				// a pre-v2 build saved the OLD key after a downgrade: its edit wins
 				c.discountedPriceAsSalePrice = !readBool(mechanism, "basePriceAsSalePrice", true);
 			} else if (hasNewBasis) {
@@ -569,31 +752,8 @@ public final class ConfigPersistence {
 		}
 
 		JsonObject positions = sectionOrRoot(root, "positions");
-		if (positions != null) {
-			if (positions.has("lectern")) c.lecternPos = readPos(positions.get("lectern"));
-			if (positions.has("summonButton")) c.summonButtonPos = readPos(positions.get("summonButton"));
-			if (positions.has("sendAwayButton")) c.sendAwayButtonPos = readPos(positions.get("sendAwayButton"));
-			if (positions.has("dispenser")) c.dispenserPos = readPos(positions.get("dispenser"));
-			if (positions.has("villagerRegionOrigin")) c.villagerRegionOrigin = readPos(positions.get("villagerRegionOrigin"));
-			if (positions.has("villagerRegionDelta")) c.villagerRegionDelta = readPos(positions.get("villagerRegionDelta"));
-			c.villagerSphereRadius = Math.max(1, Math.min(64,
-					readInt(positions, "villagerSphereRadius", c.villagerSphereRadius)));
-			JsonElement chests = positions.get("chests");
-			if (chests != null && chests.isJsonArray()) {
-				// clear only when the file carries a chests array: a partial file
-				// without it must keep the bound chests
-				c.chestPositions.clear();
-				for (JsonElement e : chests.getAsJsonArray()) {
-					if (c.chestPositions.size() >= TradeMasterConfig.MAX_CHESTS) {
-						TradeMasterClient.LOGGER.warn("Ignoring chests beyond the first {} in trade-master.json",
-								TradeMasterConfig.MAX_CHESTS);
-						break;
-					}
-					BlockPos pos = readPos(e);
-					if (pos != null) c.addChest(pos);
-				}
-			}
-		}
+		TradeMasterConfig.WorldProfile rootPositions =
+				readPositionsProfile(positions, null, null);
 
 		JsonObject villagers = sectionOrRoot(root, "villagers");
 		if (villagers != null) {
@@ -624,7 +784,7 @@ public final class ConfigPersistence {
 		if (grindstone != null) {
 			// see the naming branch: a flat file's single "enabled" must not drive both
 			if (grindstone != root) c.grindstoneEnabled = readBool(grindstone, "enabled", c.grindstoneEnabled);
-			if (grindstone.has("pos")) c.grindstonePos = readPos(grindstone.get("pos"));
+			if (grindstone.has("pos")) rootPositions.grindstonePos = readPos(grindstone.get("pos"));
 			c.grindstoneOpenRetries = Math.min(Math.max(-1,
 					readInt(grindstone, "openRetries", c.grindstoneOpenRetries)), 999);
 			if (grindstone.has("curseDropYaw")) c.curseDropYaw = readFloat(grindstone.get("curseDropYaw"));
@@ -642,6 +802,40 @@ public final class ConfigPersistence {
 					}
 				}
 			}
+		}
+
+		c.resetWorldScopeRuntime();
+		c.worldProfiles.clear();
+		c.legacyPendingProfile = null;
+		boolean hasProfileSection = root.has("worldProfiles") && root.get("worldProfiles").isJsonArray();
+		if (hasProfileSection) {
+			for (JsonElement entryElement : root.getAsJsonArray("worldProfiles")) {
+				if (entryElement == null || !entryElement.isJsonObject()) continue;
+				TradeMasterConfig.WorldProfile profile = readProfileBody(entryElement.getAsJsonObject());
+				if (profile.world == null || profile.world.isBlank() || profile.dimension == null) continue;
+				if (c.worldProfiles.size() >= TradeMasterConfig.MAX_WORLD_PROFILES) {
+					TradeMasterClient.LOGGER.warn("Ignoring world coordinate profiles beyond the first {} in trade-master.json",
+							TradeMasterConfig.MAX_WORLD_PROFILES);
+					break;
+				}
+				TradeMasterConfig.WorldProfile existing =
+						c.findWorldProfile(profile.world, profile.dimension);
+				if (existing != null) existing.copyPositionsFrom(profile);
+				else c.worldProfiles.add(profile);
+			}
+		}
+		if ((!hasProfileSection || c.worldProfiles.isEmpty()) && rootPositions.hasAnyPosition()) {
+			c.legacyPendingProfile = rootPositions;
+		} else if (fileVersion < CONFIG_VERSION && rootPositions.hasAnyPosition()
+				&& !matchesAnyProfile(c.worldProfiles, rootPositions)) {
+			// an older build edited the global root coordinates after this v3 file
+			// was created (downgrade edit): ask the user where those coordinates belong
+			c.legacyPendingProfile = rootPositions;
+		}
+		JsonObject legacyElement = getSection(root, "legacyPendingPositions");
+		if (legacyElement != null) {
+			TradeMasterConfig.WorldProfile pending = readProfileBody(legacyElement);
+			if (pending.hasAnyPosition()) c.legacyPendingProfile = pending;
 		}
 
 		JsonObject offers = sectionOrRoot(root, "offers");
