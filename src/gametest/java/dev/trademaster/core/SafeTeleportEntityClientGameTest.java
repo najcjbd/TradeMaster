@@ -108,6 +108,39 @@ public class SafeTeleportEntityClientGameTest implements FabricClientGameTest {
 					}
 				});
 				System.out.println("[TM-GAMETEST] TP-to-item avoids villager ok");
+
+				// 3. Entity-preferred routing (used automatically on remote servers): the
+				// path goes around/over both entities without ever pushing them.
+				world.getServer().runCommand("tp @p 6.5 100 0.5");
+				context.waitFor((Minecraft mc) -> mc.player != null
+						&& mc.player.position().distanceTo(START_POS) < 0.3, 100);
+				context.runOnClient((Minecraft mc) -> {
+					MovementGuard avoidGuard = new MovementGuard();
+					avoidGuard.start(mc.player.position());
+					if (!SafeTeleport.start(DEST_POS, avoidGuard, null, true)) {
+						throw new AssertionError("entity-preferred safe tp did not start");
+					}
+				});
+				boolean arrived = false;
+				for (int i = 0; i < 200; i++) {
+					context.waitTick();
+					assertEntityNear(context, world, villagerId, originalVillager, "villager during avoid TP");
+					assertEntityNear(context, world, cartId, originalCart, "minecart during avoid TP");
+					arrived = context.computeOnClient((Minecraft mc) -> {
+						if (!SafeTeleport.isActive()) return true;
+						return SafeTeleport.tick();
+					});
+					if (arrived) break;
+				}
+				if (!arrived) throw new AssertionError("entity-preferred safe tp did not finish");
+				context.waitTicks(5);
+				context.runOnClient((Minecraft mc) -> {
+					if (mc.player == null || mc.player.position().distanceTo(DEST_POS) > 0.6) {
+						throw new AssertionError("entity-preferred TP did not arrive: "
+								+ (mc.player == null ? "null" : mc.player.position()));
+					}
+				});
+				System.out.println("[TM-GAMETEST] entity-preferred safe tp avoids touching entities ok");
 			} finally {
 				context.runOnClient((Minecraft mc) -> SafeTeleport.abort());
 			}
