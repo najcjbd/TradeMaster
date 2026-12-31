@@ -35,10 +35,12 @@ import java.util.Set;
  * released one tick AFTER the final step, so the server has the arrival before any
  * interaction is sent and a 26.3 server never sees two position packets in one tick.
  *
- * <p>Any pushable entities near the path are snapshotted before moving and restored
- * when the teleport settles (client + integrated server), so even an unavoidable
- * touch during TP-to-villager/back/awkward-drop does not leave the villager or its
- * minecart displaced and break the send-away button.
+ * <p>On an integrated server, pushable entities near the path are snapshotted before
+ * moving and restored when the teleport settles (client + integrated server). A remote
+ * server is authoritative over its entities, so the client cannot repair a push there:
+ * remote play therefore prefers entity-clear stand positions and paths for every safe
+ * teleport (not only TP-to-item), avoiding villager/minecart displacement in the first
+ * place. The block-only route remains the fallback when no entity-clear route exists.
  */
 public final class SafeTeleport {
 
@@ -50,7 +52,7 @@ public final class SafeTeleport {
 	 * scan accepted positions floating in the air and made the server report
 	 * "standing on air". */
 	private static final double FLOOR_SUPPORT_DEPTH = 0.05;
-	/** Extra clearance used only by the entity-avoiding TP-to-item path. */
+	/** Extra clearance kept from pushable entities on an entity-avoiding path. */
 	private static final double ENTITY_CLEARANCE = 0.15;
 	/** How many client ticks to wait for the integrated-server entity restore task. */
 	private static final int SERVER_RESTORE_WAIT_TICKS = 20;
@@ -87,13 +89,16 @@ public final class SafeTeleport {
 		return active != null;
 	}
 
-	/** Block-collision-only safe teleport (small steps). */
+	/** Safe teleport (small steps): block-collision-only on an integrated server, where
+	 * touched entities are restored; entity-preferred on a remote server. */
 	public static boolean start(Vec3 target, MovementGuard guard, @Nullable Runnable after) {
 		return start(target, guard, after, false);
 	}
 
 	/** Starts a safe teleport; when {@code avoidEntities} is on, an entity-clear
-	 * stand/path is preferred first and a block-only route is used as fallback. */
+	 * stand/path is preferred first and a block-only route is used as fallback. Remote
+	 * servers always take the entity-clear pass first because their entities cannot be
+	 * restored from the client. */
 	public static boolean start(Vec3 target, MovementGuard guard, @Nullable Runnable after,
 			boolean avoidEntities) {
 		Minecraft mc = Minecraft.getInstance();
@@ -102,7 +107,7 @@ public final class SafeTeleport {
 			return false;
 		}
 		Vec3 from = player.position();
-		if (avoidEntities) {
+		if (avoidEntities || mc.getSingleplayerServer() == null) {
 			Vec3 safeTo = standPos(mc, player, target, true);
 			if (safeTo != null) {
 				if (from.distanceTo(safeTo) < 0.01) {
@@ -160,7 +165,7 @@ public final class SafeTeleport {
 			return false;
 		}
 		Vec3 from = player.position();
-		if (avoidEntities) {
+		if (avoidEntities || mc.getSingleplayerServer() == null) {
 			Vec3 safeTo = standPos(mc, player, target, true);
 			if (safeTo != null) {
 				if (from.distanceTo(safeTo) < 0.01) {
@@ -424,14 +429,15 @@ public final class SafeTeleport {
 		addSegment(candidate, from, to);
 		if (validatePath(mc, player, candidate, avoidEntities)) return candidate;
 
-		// 2. jump arcs above one/two-block obstacles (the old route; kept as fallback)
+		// 2. low jump arcs above one/two-block obstacles (the old route; kept as fallback)
 		double maxY = Math.max(from.y, to.y);
 		for (double lift : new double[]{1.0, 2.0}) {
 			candidate = arcPath(from, to, maxY + lift);
 			if (validatePath(mc, player, candidate, avoidEntities)) return candidate;
 		}
 
-		// 3. sideways detours around obstacles the direct line hits
+		// 3. sideways detours around obstacles the direct line hits; ground-level first,
+		// because walking around a villager/minecart is much less conspicuous than flying over
 		Vec3 flat = new Vec3(to.x - from.x, 0.0, to.z - from.z);
 		double len = Math.sqrt(flat.x * flat.x + flat.z * flat.z);
 		double nx;
@@ -443,19 +449,28 @@ public final class SafeTeleport {
 			nx = -flat.z / len;
 			nz = flat.x / len;
 		}
-		for (double lift : new double[]{0.0, 1.0}) {
+		for (double lift : new double[]{0.0, 1.0, 2.0}) {
 			if (lift == 0.0 && Math.abs(from.y - to.y) > 0.1) continue;
 			double y = lift == 0.0 ? from.y : maxY + lift;
-			for (double offset : new double[]{1.0, -1.0, 2.0, -2.0}) {
-				Vec3 mid = new Vec3((from.x + to.x) / 2.0 + nx * offset, y,
-						(from.z + to.z) / 2.0 + nz * offset);
-				candidate = new ArrayList<>();
-				candidate.add(from);
-				addSegment(candidate, from, mid);
-				addSegment(candidate, mid, to);
-				if (validatePath(mc, player, candidate, avoidEntities)) return candidate;
+			// Try detours at the middle and nearer each end: a villager/minecart often
+			// sits right next to the lectern (near one endpoint), not at the midpoint.
+			for (double fraction : new double[]{0.5, 0.25, 0.75}) {
+				double baseX = from.x + (to.x - from.x) * fraction;
+				double baseZ = from.z + (to.z - from.z) * fraction;
+				for (double offset : new double[]{1.0, -1.0, 2.0, -2.0, 3.0, -3.0}) {
+					Vec3 mid = new Vec3(baseX + nx * offset, y, baseZ + nz * offset);
+					candidate = new ArrayList<>();
+					candidate.add(from);
+					addSegment(candidate, from, mid);
+					addSegment(candidate, mid, to);
+					if (validatePath(mc, player, candidate, avoidEntities)) return candidate;
+				}
 			}
 		}
+
+		// 4. high arc as the last resort (3+ clears a standing villager with clearance)
+		candidate = arcPath(from, to, maxY + 3.0);
+		if (validatePath(mc, player, candidate, avoidEntities)) return candidate;
 		return null;
 	}
 
