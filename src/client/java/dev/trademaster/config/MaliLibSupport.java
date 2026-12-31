@@ -19,6 +19,9 @@ public final class MaliLibSupport {
 	private static @Nullable Class<?> bridgeClass;
 	private static final java.util.Map<String, java.lang.reflect.Method> BRIDGE_METHODS =
 			new java.util.HashMap<>();
+	/** Methods whose reflection/bridge invocation already failed: log once, then stay off
+	 * (hotkeysActive() is called every client tick and must not spam/retry). */
+	private static final java.util.Set<String> FAILED_BRIDGE_METHODS = new java.util.HashSet<>();
 
 	public static boolean available() {
 		if (availableCache != null) return availableCache;
@@ -86,8 +89,9 @@ public final class MaliLibSupport {
 
 	private static @Nullable Object invoke(String method, Class<?>[] parameterTypes, Object... args) {
 		if (!available()) return null;
+		String key = method + java.util.Arrays.toString(parameterTypes);
+		if (FAILED_BRIDGE_METHODS.contains(key)) return null;
 		try {
-			String key = method + java.util.Arrays.toString(parameterTypes);
 			java.lang.reflect.Method cached = BRIDGE_METHODS.get(key);
 			if (cached == null) {
 				if (bridgeClass == null) bridgeClass = Class.forName("dev.trademaster.config.MaliLibBootstrap");
@@ -97,7 +101,9 @@ public final class MaliLibSupport {
 			return cached.invoke(null, args);
 		} catch (Throwable t) {
 			// an API drift or failed class init in maLiLib must degrade to the built-in
-			// screen, never crash the client during init
+			// screen, never crash the client during init; remember it so the per-tick
+			// hotkeysActive() probe does not repeat/lookup/log the failure forever
+			FAILED_BRIDGE_METHODS.add(key);
 			dev.trademaster.TradeMaster.LOGGER.error("maLiLib bridge call {} failed", method, t);
 			return null;
 		}

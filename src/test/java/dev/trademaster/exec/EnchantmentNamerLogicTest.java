@@ -67,6 +67,8 @@ class EnchantmentNamerLogicTest {
 		assertEquals("MMMCMXCIX", EnchantmentNamer.romanNumerals(3999));
 		// beyond MMM the roman form would not round-trip: falls back to decimal
 		assertEquals("4000", EnchantmentNamer.romanNumerals(4000));
+		assertEquals("4000M", EnchantmentNamer.nameLevel(4000));
+		assertEquals("MMMCMXCIX", EnchantmentNamer.nameLevel(3999));
 		assertEquals("0", EnchantmentNamer.romanNumerals(0));
 		assertEquals("-1", EnchantmentNamer.romanNumerals(-1));
 	}

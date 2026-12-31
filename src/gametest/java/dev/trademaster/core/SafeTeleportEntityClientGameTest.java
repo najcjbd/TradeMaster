@@ -223,6 +223,40 @@ public class SafeTeleportEntityClientGameTest implements FabricClientGameTest {
 					return true;
 				});
 				System.out.println("[TM-GAMETEST] descent safe tp avoids fall damage ok");
+
+				// 6. Emergency force() over a long drop must also reset server fall distance.
+				world.getServer().runCommand("tp @p 6.5 104 2.5");
+				context.waitFor((Minecraft mc) -> mc.player != null
+						&& mc.player.position().distanceTo(highStart) < 0.3, 100);
+				context.waitTicks(5);
+				float forceHealthBefore = context.computeOnClient((Minecraft mc) -> mc.player.getHealth());
+				context.runOnClient((Minecraft mc) -> {
+					MovementGuard forceGuard = new MovementGuard();
+					forceGuard.start(mc.player.position());
+					if (!SafeTeleport.force(lowDest, forceGuard)) {
+						throw new AssertionError("force descent did not run");
+					}
+				});
+				context.waitTicks(15);
+				context.runOnClient((Minecraft mc) -> {
+					if (mc.player == null || mc.player.position().distanceTo(lowDest) > 0.6) {
+						throw new AssertionError("force descent did not arrive: "
+								+ (mc.player == null ? "null" : mc.player.position()));
+					}
+					if (mc.player.getHealth() < forceHealthBefore - 0.01f) {
+						throw new AssertionError("force descent caused fall damage: health "
+								+ mc.player.getHealth() + " < " + forceHealthBefore);
+					}
+				});
+				world.getServer().computeOnServer(server -> {
+					ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
+					if (sp.getHealth() < forceHealthBefore - 0.01f) {
+						throw new AssertionError("force descent caused server fall damage: health "
+								+ sp.getHealth() + " < " + forceHealthBefore);
+					}
+					return true;
+				});
+				System.out.println("[TM-GAMETEST] force descent avoids fall damage ok");
 			} finally {
 				context.runOnClient((Minecraft mc) -> SafeTeleport.abort());
 			}

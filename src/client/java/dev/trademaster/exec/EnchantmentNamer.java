@@ -137,6 +137,14 @@ public final class EnchantmentNamer {
 		return sb.toString();
 	}
 
+	/** Token emitted in a villager name for an enchantment level. Above 3999 a
+	 * bare decimal token would be consumed as the book price by the name parser, so
+	 * suffix it with M (still a level character) and parse that distinct form back. */
+	public static String nameLevel(int level) {
+		if (level <= 3999) return romanNumerals(level);
+		return level + "M";
+	}
+
 	public static String romanNumerals(int level) {
 		String[] hundreds = {"", "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM"};
 		String[] tens = {"", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC"};

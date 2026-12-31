@@ -385,7 +385,7 @@ public final class RerollController {
 		}
 
 		RunSession s = new RunSession(config.lecternPos, config.summonButtonPos,
-				config.sendAwayButtonPos);
+				config.sendAwayButtonPos, player.position());
 		s.movementGuard.start(player.position());
 		java.util.List<TradeMasterConfig.PendingUnproven> carriedUnproven = new ArrayList<>();
 		java.util.LinkedHashSet<Identifier> carriedTargets = new java.util.LinkedHashSet<>();
@@ -970,7 +970,7 @@ public final class RerollController {
 		// babies remain, the normal flow resumes exactly where it left off.
 		// one scan for both the baby and the blocker question below: this runs every
 		// PRECHECK tick, and a second query would repeat the same entity lookup
-		List<Villager> atArrival = villagersAtArrivalPoint(client, s.lecternPos);
+		List<Villager> atArrival = villagersAtArrivalPoint(client, s.lecternPos, s.arrivalOrigin);
 		boolean babyAtArrival = atArrival.stream().anyMatch(Villager::isBaby);
 		if (babyAtArrival) {
 			debug("precheck: baby at detection point, waiting until no babies remain");
@@ -988,7 +988,7 @@ public final class RerollController {
 		// A librarian can be rolled directly; an unemployed villager already at the
 		// arrival point is just as usable — place the lectern and let it take the
 		// profession instead of summoning another villager.
-		s.villager = findArrivedVillager(client, s.lecternPos);
+		s.villager = findArrivedVillager(client, s.lecternPos, s.arrivalOrigin);
 		if (s.villager == null) {
 			// a nitwit (or a villager employed in any non-librarian profession)
 			// already squatting at the detection point would block later arrivals
@@ -1244,7 +1244,7 @@ public final class RerollController {
 			// re-targeted and the whole run loops on it. Uses the LOOSE threshold:
 			// a villager still in the dead band has not left yet — reading it as
 			// gone lets the staging scan pick it straight back up
-			if (!villagersAtArrivalPoint(client, arrivalPoint(client, s.lecternPos), AWAY_DISTANCE_SQR)
+			if (!villagersAtArrivalPoint(client, arrivalPoint(s.lecternPos, s.arrivalOrigin), AWAY_DISTANCE_SQR)
 					.isEmpty()) {
 				return;
 			}
@@ -1263,7 +1263,7 @@ public final class RerollController {
 		} else {
 			// Arrival wait: the rig lines player -> lectern -> villager up on one
 			// ray; only villagers standing on the ray detection point count.
-			villagers = villagersAtArrivalPoint(client, s.lecternPos);
+			villagers = villagersAtArrivalPoint(client, s.lecternPos, s.arrivalOrigin);
 		}
 		// Baby freeze (arrival wait): while ANY baby stands at the detection
 		// point, nothing else happens — not even picking a usable adult or
@@ -1285,7 +1285,7 @@ public final class RerollController {
 			}
 			// the region box need not contain the arrival point, so check it too: a
 			// baby standing there blocks the rig exactly like one in the staging area
-			if (villagersAtArrivalPoint(client, s.lecternPos).stream().anyMatch(Villager::isBaby)) {
+			if (villagersAtArrivalPoint(client, s.lecternPos, s.arrivalOrigin).stream().anyMatch(Villager::isBaby)) {
 				debugOnce("await-baby-arrival", "await-villager: baby at the arrival point, waiting");
 				return;
 			}
@@ -1487,7 +1487,7 @@ public final class RerollController {
 
 	private static void tickWaitProfession(Minecraft client, RunSession s) {
 		if (s.villager == null || !s.villager.isAlive()) {
-			s.villager = findArrivedVillager(client, s.lecternPos);
+			s.villager = findArrivedVillager(client, s.lecternPos, s.arrivalOrigin);
 			if (s.villager == null) {
 				awaitNextVillager(client, s);
 			} else {
@@ -1512,7 +1512,7 @@ public final class RerollController {
 		// other waits — this ran an entity query EVERY tick for the whole wait
 		int scanInterval = Math.max(1, TradeMasterConfig.INSTANCE.villagerCheckInterval);
 		if (phaseTicks % scanInterval != 0) return;
-		Villager found = findArrivedVillager(client, s.lecternPos);
+		Villager found = findArrivedVillager(client, s.lecternPos, s.arrivalOrigin);
 		if (found != null && found != s.villager
 				&& found.getVillagerData().profession().is(RigTarget.professionKey())) {
 			debug("wait-profession: stale reference, switched to librarian at arrival point");
@@ -1620,7 +1620,7 @@ public final class RerollController {
 		// watchdog killed the run. Recover: take over another LIBRARIAN at the
 		// arrival point if there is one, otherwise dispatch this villager and
 		// summon a replacement.
-		Vec3 arrival = arrivalPoint(client, s.lecternPos);
+		Vec3 arrival = arrivalPoint(s.lecternPos, s.arrivalOrigin);
 		if (s.villager.position().distanceToSqr(arrival) > AWAY_DISTANCE_SQR) {
 			debug("check-trade: villager left the arrival point ("
 					+ String.format("%.1f", Math.sqrt(s.villager.position().distanceToSqr(arrival)))
@@ -1628,7 +1628,7 @@ public final class RerollController {
 			DetectionHub.disarm();
 			DetectionHub.clearPostDisarmSuppression();
 			detectionPending = false;
-			Villager replacement = findArrivedVillager(client, s.lecternPos);
+			Villager replacement = findArrivedVillager(client, s.lecternPos, s.arrivalOrigin);
 			if (replacement != null && replacement != s.villager
 					&& replacement.getVillagerData().profession().is(RigTarget.professionKey())) {
 				// an EVENT-mode detection can have left the merchant menu open; the
@@ -1726,7 +1726,8 @@ public final class RerollController {
 			// revert-reloop against a match tryMatch keeps re-admitting
 			boolean editedOut = s.matchedTrade.anyTargetGone()
 					|| s.matchedTrade.anyPartBelowConfigLevel()
-					|| priceOutOfAdmissionBudget(s.matchedTrade);
+					|| priceOutOfAdmissionBudget(s.matchedTrade)
+					|| !TradeMatcher.costsStillAllowed(s.matchedTrade);
 			if (editedOut) {
 				if (lockPurchaseInitiated && lockExecutor != null && lockExecutor.purchaseSent()) {
 					// the click is already out, so the villager may be locked even though we
@@ -2333,31 +2334,26 @@ public final class RerollController {
 			// book may have been bought instead of the matched one)
 			rememberProduced(s.lockedResults,
 					bought != null ? bought.purchase().result() : s.matchedTrade.purchase().result());
-			// hunt-cheaper: the locked enchantment stays live; mark its price so
-			// future matches only accept a strictly cheaper copy. Only a purchase
-			// with exactly one matched part has a price attributable to one target —
-			// a combo's price cannot seed a per-target ratchet
-			if (TradeMasterConfig.INSTANCE.huntCheaper
-					&& s.matchedTrade.purchase().parts().size() == 1) {
+			// hunt-cheaper: mark what was ACTUALLY purchased (an emergency buy is a
+			// different offer/trade!), so the acquired book stops being hunted and
+			// the never-purchased match does not get a bogus price mark
+			TradeMatcher.MatchedTrade actual = bought != null ? bought : s.matchedTrade;
+			TradeMatcher.MatchedBook purchased = actual.purchase();
+			if (TradeMasterConfig.INSTANCE.huntCheaper && purchased.parts().size() == 1) {
 				// The hunt mark only ever moves DOWN: it records the price actually
 				// paid, and only when that is strictly cheaper than the current mark.
-				// (The old rule fell back to the CONFIG price when that had been
-				// lowered below the mark, leaving the "cheaper only" slot one above
-				// the price just paid — so after a mid-run maxPrice drop the very same
-				// price could match again and be bought twice.)
-				int paid = s.matchedTrade.price();
-				Integer prevMark = huntMarkedPrices.get(s.matchedTrade.id());
+				int paid = actual.price();
+				Identifier markedId = purchased.parts().get(0).id();
+				Integer prevMark = huntMarkedPrices.get(markedId);
 				if (prevMark == null || paid < prevMark) {
-					huntMarkedPrices.put(s.matchedTrade.id(), paid);
+					huntMarkedPrices.put(markedId, paid);
 				}
-			} else if (TradeMasterConfig.INSTANCE.huntCheaper
-					&& s.matchedTrade.purchase().parts().size() >= 2) {
+			} else if (TradeMasterConfig.INSTANCE.huntCheaper && purchased.parts().size() >= 2) {
 				// the purchased book carries several matched enchantments: its price
 				// cannot be attributed, so record the combo itself as a temporary
 				// need (qualifying set + price). An identical set only matches
 				// strictly cheaper afterwards (combo ratchet); a book with a
 				// different-but-qualifying set records its own entry when purchased
-				TradeMatcher.MatchedBook purchased = s.matchedTrade.purchase();
 				Set<TradeMatcher.MatchPart> key = TradeMatcher.comboKey(purchased.parts());
 				Integer prev = comboHuntPrices.get(key);
 				if (prev == null || purchased.price() < prev) {
@@ -2374,7 +2370,7 @@ public final class RerollController {
 			// cheaper-hunt was silently dropped. Combos are skipped: their price
 			// cannot seed a per-target ratchet (they go through comboHuntPrices).
 			if (TradeMasterConfig.INSTANCE.huntCheaper) {
-				int purchasedIndex = s.matchedTrade.offerIndex();
+				int purchasedIndex = actual.offerIndex();
 				for (TradeMatcher.MatchedBook book : s.matchedTrade.books()) {
 					if (book.parts().size() != 1 || book.offerIndex() == purchasedIndex) continue;
 					Identifier id = book.parts().get(0).id();
@@ -3172,9 +3168,9 @@ public final class RerollController {
 	 * the lectern and become a librarian). Babies are skipped: they cannot trade
 	 * or take a profession, so picking one would stall the run.
 	 */
-	private static @Nullable Villager findArrivedVillager(Minecraft client, BlockPos lecternPos) {
+	private static @Nullable Villager findArrivedVillager(Minecraft client, BlockPos lecternPos, Vec3 origin) {
 		if (client.level == null || client.player == null) return null;
-		Vec3 arrival = arrivalPoint(client, lecternPos);
+		Vec3 arrival = arrivalPoint(lecternPos, origin);
 		Villager bestLibrarian = null;
 		Villager bestUnemployed = null;
 		double bestLibrarianDistance = Double.POSITIVE_INFINITY;
@@ -3203,14 +3199,16 @@ public final class RerollController {
 	 * layout player -> lectern -> villager). This is the ONLY place that decides
 	 * whether a villager has arrived and is the one to roll.
 	 */
-	private static Vec3 arrivalPoint(Minecraft client, BlockPos lecternPos) {
+	private static Vec3 arrivalPoint(BlockPos lecternPos, Vec3 origin) {
 		Vec3 lecternCenter = Vec3.atCenterOf(lecternPos);
-		Vec3 dir = lecternCenter.subtract(client.player.position()).normalize();
+		Vec3 dir = lecternCenter.subtract(origin);
+		if (dir.lengthSqr() < 1.0E-8) dir = new Vec3(0.0, 0.0, 1.0);
+		else dir = dir.normalize();
 		return lecternCenter.add(dir);
 	}
 
-	private static List<Villager> villagersAtArrivalPoint(Minecraft client, BlockPos lecternPos) {
-		return villagersAtArrivalPoint(client, arrivalPoint(client, lecternPos));
+	private static List<Villager> villagersAtArrivalPoint(Minecraft client, BlockPos lecternPos, Vec3 origin) {
+		return villagersAtArrivalPoint(client, arrivalPoint(lecternPos, origin));
 	}
 
 	private static List<Villager> villagersAtArrivalPoint(Minecraft client, Vec3 arrival) {
@@ -3281,7 +3279,7 @@ public final class RerollController {
 			// tickAwaitVillager's baby check): a villager parked there is grabbable, so
 			// include it — otherwise rest mode waits forever for one that never enters
 			// the box, checking only the box here but the arrival point for babies
-			for (Villager arrived : villagersAtArrivalPoint(client, s.lecternPos)) {
+			for (Villager arrived : villagersAtArrivalPoint(client, s.lecternPos, s.arrivalOrigin)) {
 				if (!region.contains(arrived)) region.add(arrived);
 			}
 			return region;
@@ -3295,7 +3293,7 @@ public final class RerollController {
 		// the rig parks the villager at the arrival point, which can lie outside a
 		// small radius: one standing there is certainly grabbable, so include it —
 		// otherwise a radius below ~3 would wait for a villager that never counts
-		for (Villager arrived : villagersAtArrivalPoint(client, s.lecternPos)) {
+		for (Villager arrived : villagersAtArrivalPoint(client, s.lecternPos, s.arrivalOrigin)) {
 			if (!result.contains(arrived)) result.add(arrived);
 		}
 		return result;
@@ -3428,7 +3426,8 @@ public final class RerollController {
 		// actual price (cure/demand) changed: never lock at a price the budget never saw
 		if (TradeMasterConfig.INSTANCE.discountedPriceAsSalePrice
 				&& TradeMatcher.offerPrice(offer) != trade.purchase().price()) return false;
-		return trade.purchase().resultMatches(offer.getResult());
+		return trade.purchase().resultMatches(offer.getResult())
+				&& offer.getResult().getCount() >= trade.purchase().result().getCount();
 	}
 
 	private static int resolveLockSlot(MerchantOffers offers, RunSession s, MerchantMenu menu) {
@@ -3450,7 +3449,9 @@ public final class RerollController {
 			if (alt >= 0) return alt;
 		}
 		if (hit != null && hit.offerIndex() < offers.size()
-				&& hit.purchase().resultMatches(offers.get(hit.offerIndex()).getResult())) {
+				&& hit.purchase().resultMatches(offers.get(hit.offerIndex()).getResult())
+				&& offers.get(hit.offerIndex()).getResult().getCount()
+						>= hit.purchase().result().getCount()) {
 			return hit.offerIndex();
 		}
 		// Defensive tail, unreachable today (audited 2026-09-19): LOCK is only entered

@@ -341,6 +341,7 @@ public class TradeMatcher {
 
 	public static boolean goodMatchable(GoodSpec good) {
 		if (good.maxPrice() < 1) return false;
+		if (TradeOfferSpec.ENCHANTED_BOOK.equals(good.result())) return false;
 		if (TradeMasterConfig.INSTANCE.isAirItem(good.result())) return false;
 		if (good.resultItem() == null) return false;
 		if (!good.filterValid()) return false;
@@ -928,7 +929,16 @@ public class TradeMatcher {
 	private static int parseLevel(String text) {
 		int level = romanToInt(text);
 		if (level > 0) return level;
-		// romanNumerals falls back to plain decimal above 3999; accept that too
+		// EnchantmentNamer.nameLevel emits "<level>M" above 3999 so a high decimal
+		// level never looks like the bare integer book-price token
+		if (text.length() > 1 && text.endsWith("M")) {
+			try {
+				level = Integer.parseInt(text.substring(0, text.length() - 1));
+				if (level > 3999) return level;
+			} catch (NumberFormatException ignored) {
+			}
+		}
+		// legacy/plain decimal fallback
 		try {
 			level = Integer.parseInt(text);
 		} catch (NumberFormatException e) {
@@ -1024,6 +1034,62 @@ public class TradeMatcher {
 	 * are fine — the player simply pays less. A slot whose item is an "air" item is not a cost
 	 * on either side, so a server that spells "free" as air works, and a spec field left empty
 	 * means "not required". */
+	/** Re-check a matched book's recorded cost slots against the LIVE config specs:
+	 * a mid-run edit to cost items/caps/airItems must invalidate a pending LOCK match
+	 * just like a disabled/raised target does. */
+	public static boolean costsStillAllowed(MatchedTrade trade) {
+		if (trade == null) return false;
+		MatchedBook purchase = trade.purchase();
+		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
+		Map<Identifier, Integer> allowed = new HashMap<>();
+		for (MatchPart part : purchase.parts()) {
+			int price;
+			TradeOfferSpec spec;
+			if (part.level() == 0) {
+				GoodSpec good = config.goodFor(part.id());
+				if (good == null) return false;
+				price = good.maxPrice();
+				spec = good.spec();
+			} else {
+				EnchantmentTarget target = config.enchantments.get(part.id());
+				if (target == null) return false;
+				price = target.maxPrice();
+				spec = config.specFor(part.id());
+			}
+			List<TradeOfferSpec.TradeCost> costs = spec.costs();
+			for (int slot = 0; slot < costs.size(); slot++) {
+				TradeOfferSpec.TradeCost cost = costs.get(slot);
+				if (cost == null || cost.item() == null || config.isAirItem(cost.item())) continue;
+				int amount = TradeOfferSpec.capFor(slot, cost, price);
+				if (amount <= 0) continue;
+				allowed.merge(cost.item(), amount, Integer::sum);
+			}
+		}
+		List<ItemStack> chargedSlots = new ArrayList<>(purchase.costs());
+		// slot 0 is the price slot: use the price actually admitted for it (the
+		// discounted/charged basis may differ from the base stack recorded at match)
+		if (!chargedSlots.isEmpty() && !chargedSlots.get(0).isEmpty() && purchase.price() > 0) {
+			ItemStack first = chargedSlots.get(0);
+			if (first.getCount() != purchase.price()) {
+				ItemStack replacement = first.copy();
+				replacement.setCount(purchase.price());
+				chargedSlots.set(0, replacement);
+			}
+		}
+		Map<Identifier, Integer> charged = new HashMap<>();
+		for (ItemStack stack : chargedSlots) {
+			if (stack == null || stack.isEmpty()) continue;
+			Identifier item = BuiltInRegistries.ITEM.getKey(stack.getItem());
+			if (item == null || config.isAirItem(item)) continue;
+			if (!allowed.containsKey(item)) return false;
+			charged.merge(item, stack.getCount(), Integer::sum);
+		}
+		for (Map.Entry<Identifier, Integer> entry : charged.entrySet()) {
+			if (entry.getValue() > allowed.getOrDefault(entry.getKey(), 0)) return false;
+		}
+		return true;
+	}
+
 	private boolean costsAllowed(MerchantOffer offer, List<MatchPart> parts) {
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		Map<Identifier, Integer> allowed = new HashMap<>();

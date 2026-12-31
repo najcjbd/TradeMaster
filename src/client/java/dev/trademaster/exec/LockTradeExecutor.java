@@ -292,13 +292,16 @@ public class LockTradeExecutor {
 				&& dev.trademaster.matching.TradeMatcher.offerPrice(offer) != this.expected.purchase().price()) {
 			return false;
 		}
-		return resultMatches(this.expected, offer.getResult());
+		return resultMatches(this.expected, offer.getResult())
+				&& offer.getResult().getCount() >= this.expected.purchase().result().getCount();
 	}
 
 	private boolean carriedMatches() {
 		// Defensive, unreachable today (audited 2026-09-19): see slotStillMatches.
 		if (this.expected == null) return true;
-		return resultMatches(this.expected, this.menu.getCarried());
+		ItemStack carried = this.menu.getCarried();
+		return resultMatches(this.expected, carried)
+				&& carried.getCount() >= this.expected.purchase().result().getCount();
 	}
 
 	/** Verify the book IS the matched book: its full enchantment set must equal the

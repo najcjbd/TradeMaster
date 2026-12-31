@@ -198,10 +198,41 @@ public final class TradeMasterConfig {
 		return found;
 	}
 
-	/** A fresh stable key for a newly added good variant. */
+	/** Monotonic within this session so removing a good and adding a new one never
+	 * reuses its id while an active run's locked/voucher state may still reference it. */
+	private static int lastGoodKey = 0;
+
+	private static int goodKeyNumber(Identifier id) {
+		if (id == null || !"trademaster".equals(id.getNamespace())) return 0;
+		String p = id.getPath();
+		if (!p.startsWith("good_")) return 0;
+		try {
+			return Math.max(0, Integer.parseInt(p.substring(5)));
+		} catch (NumberFormatException e) {
+			return 0;
+		}
+	}
+
+	/** Remember a removed/generated key so a later add advances past it. */
+	public static void noteGoodKey(Identifier id) {
+		lastGoodKey = Math.max(lastGoodKey, goodKeyNumber(id));
+	}
+
+	/** A fresh stable key for a newly added good variant; never collides with a good
+	 * key or an enchantment id (all three share the needs table). */
 	public Identifier nextGoodKey() {
-		for (int i = 1; ; i++) {
+		for (GoodSpec good : this.goods) noteGoodKey(good.id());
+		for (Identifier id : this.customEnchantNames.keySet()) noteGoodKey(id);
+		for (Identifier id : this.aliasChoices.values()) noteGoodKey(id);
+		for (Identifier id : this.nameHistory.values()) noteGoodKey(id);
+		for (PendingUnproven entry : this.pendingUnproven) {
+			if (entry == null) continue;
+			for (Identifier id : entry.targets) noteGoodKey(id);
+		}
+		for (int i = Math.max(1, lastGoodKey + 1); ; i++) {
+			lastGoodKey = Math.max(lastGoodKey, i);
 			Identifier candidate = Identifier.fromNamespaceAndPath("trademaster", "good_" + i);
+			if (candidate == null) continue;
 			if (goodFor(candidate) != null || this.enchantments.containsKey(candidate)) continue;
 			return candidate;
 		}
