@@ -162,6 +162,10 @@ public final class AutoEat {
 	}
 
 	private static void tickSwapIn(Minecraft mc, LocalPlayer player) {
+		if (player.containerMenu != player.inventoryMenu
+				|| !player.containerMenu.getCarried().isEmpty()) {
+			return;
+		}
 		if (ticks == 1) {
 			mc.gameMode.handleContainerInput(0, foodSlot, originalSlot,
 					net.minecraft.world.inventory.ContainerInput.SWAP, player);
@@ -184,6 +188,7 @@ public final class AutoEat {
 	}
 
 	private static void tickStartUse(Minecraft mc, LocalPlayer player) {
+		if (player.containerMenu != player.inventoryMenu || mc.gui.screen() != null) return;
 		ItemStack held = player.getInventory().getItem(player.getInventory().getSelectedSlot());
 		if (!ItemStack.isSameItemSameComponents(held, foodStack)) {
 			beginRestore(player);
@@ -278,7 +283,8 @@ public final class AutoEat {
 	private static void tickSwapOut(Minecraft mc, LocalPlayer player) {
 		if (player.containerMenu != player.inventoryMenu
 				|| !player.containerMenu.getCarried().isEmpty()) {
-			if (ticks > 100) reset();
+			// Wait for the player to close a manually opened screen/container: resetting
+			// here would abandon the food in the hotbar slot and lose the original item.
 			return;
 		}
 		if (ticks == 1) {
