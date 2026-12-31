@@ -48,14 +48,13 @@ public class TradeMaster implements ClientModInitializer {
 
 		openMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.trade-master.open_menu", GLFW.GLFW_KEY_V, CATEGORY));
-		// without maLiLib its ConfigHotkeys do not exist: register the same defaults
-		// natively so the no-lib jar keeps R/P instead of shipping dead keys
-		if (!MaliLibSupport.available()) {
-			startStopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-					"trademaster.hotkey.startStop", GLFW.GLFW_KEY_R, CATEGORY));
-			pickPositionKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-					"trademaster.hotkey.pickPosition", GLFW.GLFW_KEY_P, CATEGORY));
-		}
+		// Always register the native defaults: when maLiLib is present but its bridge
+		// registration fails, the maLiLib ConfigHotkeys never get callbacks; the tick
+		// handler ignores the native presses only while maLiLib hotkeys are really active.
+		startStopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"trademaster.hotkey.startStop", GLFW.GLFW_KEY_R, CATEGORY));
+		pickPositionKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"trademaster.hotkey.pickPosition", GLFW.GLFW_KEY_P, CATEGORY));
 
 		TradeMasterCommand.register();
 
@@ -69,11 +68,14 @@ public class TradeMaster implements ClientModInitializer {
 					client.gui.setScreen(new TradeMasterScreen(null));
 				}
 			}
+			boolean maLiLibHotkeys = MaliLibSupport.hotkeysActive();
 			while (startStopKey != null && startStopKey.consumeClick()) {
-				RerollController.toggle();
+				if (!maLiLibHotkeys) RerollController.toggle();
 			}
 			while (pickPositionKey != null && pickPositionKey.consumeClick()) {
-				if (client.player != null) dev.trademaster.gui.PositionPicker.onHotkey();
+				if (!maLiLibHotkeys && client.player != null) {
+					dev.trademaster.gui.PositionPicker.onHotkey();
+				}
 			}
 		});
 

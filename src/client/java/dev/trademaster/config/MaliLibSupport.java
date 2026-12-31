@@ -42,8 +42,15 @@ public final class MaliLibSupport {
 		return result;
 	}
 
-	public static void register() {
-		invoke("register");
+	/** Attempts to install the maLiLib bridge; true only when the bridge call
+	 * succeeded (the native key fallback stays active otherwise). */
+	public static boolean register() {
+		return Boolean.TRUE.equals(invoke("register"));
+	}
+
+	/** True once MaliLibAdapter.register() actually completed inside maLiLib. */
+	public static boolean hotkeysActive() {
+		return available() && Boolean.TRUE.equals(invoke("isRegistered"));
 	}
 
 	public static @Nullable Screen createConfigScreen(Screen parent) {

@@ -681,10 +681,43 @@ public class ChestDepositor implements BookDisposal {
 	/** Stop-time discard: close any chest still open and put the hand back where
 	 * it was before the deposit started — a bare {@code depositor = null} would
 	 * strand the selection on the temporary empty hotbar slot. */
+	/** Best-effort reverse of an occupied-destination drop staging before a failure/stop.
+	 * Only touches the exact states this staging can explain: the post-drop state (the
+	 * displaced item is back in the source slot and the hotbar slot is empty), or a
+	 * pre-drop staged state while no DROP packet has been sent yet. A swap sent while a
+	 * drop is already in flight could make the server drop the displaced player item. */
+	private void tryUnstageOnExit(LocalPlayer player) {
+		if (this.dropSlot < 0 || this.dropSourceSlot < 0
+				|| player.containerMenu != player.inventoryMenu
+				|| this.dropSourceSlot >= player.containerMenu.slots.size()
+				|| this.dropStagedBook.isEmpty()) return;
+		ItemStack sourceNow = player.containerMenu.slots.get(this.dropSourceSlot).getItem();
+		ItemStack destNow = player.getInventory().getItem(this.dropSlot);
+		boolean postDrop = !this.dropDisplaced.isEmpty()
+				&& destNow.isEmpty()
+				&& ItemStack.isSameItemSameComponents(sourceNow, this.dropDisplaced)
+				&& sourceNow.getCount() == this.dropDisplaced.getCount();
+		boolean staged = !this.dropSent
+				&& ItemStack.isSameItemSameComponents(destNow, this.dropStagedBook)
+				&& destNow.getCount() == this.dropStagedBook.getCount()
+				&& (this.dropDisplaced.isEmpty() ? sourceNow.isEmpty()
+						: ItemStack.isSameItemSameComponents(sourceNow, this.dropDisplaced)
+								&& sourceNow.getCount() == this.dropDisplaced.getCount());
+		if (!postDrop && !staged) return;
+		Int2ObjectMap<HashedStack> changed = new Int2ObjectOpenHashMap<>();
+		player.connection.send(new ServerboundContainerClickPacket(
+				player.containerMenu.containerId, player.containerMenu.getStateId(),
+				(short) this.dropSourceSlot, (byte) this.dropSlot, ContainerInput.SWAP,
+				changed, HashedStack.EMPTY));
+		clearDropStaging();
+	}
+
 	public void abortCleanly() {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null) return;
+		// restore an occupied drop-destination staging while the inventory menu is open
+		tryUnstageOnExit(player);
 		// the helper closes only when the server can return the cursor stack; with a
 		// full inventory the menu is left for the player instead of dropping the item
 		Interactions.closeMenuSafely(player);

@@ -5,6 +5,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -94,6 +95,7 @@ public final class SafeTeleport {
 	private final MovementGuard guard;
 	private List<Vec3> path;
 	private final Vec3 destination;
+	private final ResourceKey<Level> dimension;
 	private final boolean remoteServer;
 	private final @Nullable Runnable after;
 	private final boolean prevNoGravity;
@@ -129,12 +131,14 @@ public final class SafeTeleport {
 	private record EntitySnapshot(int id, Vec3 position, Vec3 velocity) {}
 
 	private SafeTeleport(LocalPlayer player, MovementGuard guard, List<Vec3> path,
-			@Nullable Runnable after, List<EntitySnapshot> entitySnapshots, boolean remoteServer) {
+			@Nullable Runnable after, List<EntitySnapshot> entitySnapshots, boolean remoteServer,
+			ResourceKey<Level> dimension) {
 		this.player = player;
 		this.guard = guard;
 		this.path = path;
 		this.destination = path.get(path.size() - 1);
 		this.remoteServer = remoteServer;
+		this.dimension = dimension;
 		this.after = after;
 		this.prevNoGravity = player.isNoGravity();
 		this.entitySnapshots = entitySnapshots;
@@ -162,7 +166,8 @@ public final class SafeTeleport {
 			boolean avoidEntities) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
-		if (player == null || mc.level == null || mc.getConnection() == null || active != null) {
+		if (player == null || mc.level == null || mc.getConnection() == null || active != null
+				|| player.isPassenger()) {
 			return false;
 		}
 		Vec3 from = player.position();
@@ -175,7 +180,8 @@ public final class SafeTeleport {
 				}
 				List<Vec3> safePath = planPath(mc, player, from, safeTo, true);
 				if (safePath != null) {
-					return begin(mc, player, guard, safePath, after, "safe-tp(entity-safe): ");
+					return begin(mc, player, guard, appendFallResetTail(mc, player, safePath, safeTo),
+							after, "safe-tp(entity-safe): ");
 				}
 			}
 			// no entity-clear stand/path: fall back to the normal block-only route
@@ -194,13 +200,14 @@ public final class SafeTeleport {
 			dev.trademaster.core.RerollController.debug("safe-tp: no clear path " + from + " -> " + to);
 			return false;
 		}
-		return begin(mc, player, guard, path, after, "safe-tp: ");
+		return begin(mc, player, guard, appendFallResetTail(mc, player, path, to), after, "safe-tp: ");
 	}
 
 	private static boolean begin(Minecraft mc, LocalPlayer player, MovementGuard guard,
 			List<Vec3> path, @Nullable Runnable after, String label) {
 		List<EntitySnapshot> snapshots = snapshotEntities(mc, player, path);
-		active = new SafeTeleport(player, guard, path, after, snapshots, isRemoteServer(mc));
+		active = new SafeTeleport(player, guard, path, after, snapshots, isRemoteServer(mc),
+				mc.level.dimension());
 		guard.permitTp(player.position());
 		player.setNoGravity(true);
 		dev.trademaster.core.RerollController.debug(
@@ -220,7 +227,8 @@ public final class SafeTeleport {
 			boolean avoidEntities) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
-		if (player == null || mc.level == null || mc.getConnection() == null || active != null) {
+		if (player == null || mc.level == null || mc.getConnection() == null || active != null
+				|| player.isPassenger()) {
 			return false;
 		}
 		Vec3 from = player.position();
@@ -265,9 +273,12 @@ public final class SafeTeleport {
 		List<Vec3> path = new ArrayList<>();
 		path.add(from);
 		path.add(to);
+		path = appendFallResetTail(mc, player, path, to);
 		List<EntitySnapshot> snapshots = snapshotEntities(mc, player, path);
-		active = new SafeTeleport(player, guard, path, after, snapshots, isRemoteServer(mc));
+		active = new SafeTeleport(player, guard, path, after, snapshots, isRemoteServer(mc),
+				mc.level.dimension());
 		guard.permitTp(from);
+		player.setNoGravity(true);
 		dev.trademaster.core.RerollController.debug("raw-tp: " + from + " -> " + to);
 		return true;
 	}
@@ -278,7 +289,8 @@ public final class SafeTeleport {
 	public static boolean force(Vec3 target, MovementGuard guard) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
-		if (player == null || mc.level == null || mc.getConnection() == null) {
+		if (player == null || mc.level == null || mc.getConnection() == null
+				|| player.isPassenger()) {
 			return false;
 		}
 		Vec3 to = standPos(mc, player, target, false);
@@ -288,6 +300,9 @@ public final class SafeTeleport {
 		player.fallDistance = 0.0f;
 		player.setOnGround(false);
 		guard.permitTp(to);
+		// client fallDistance does not reset the SERVER's fall distance; a positive-dy
+		// move packet does. Send target -> tiny up -> target so landing cannot hurt.
+		sendFallResetPackets(mc, to);
 		return true;
 	}
 
@@ -310,14 +325,16 @@ public final class SafeTeleport {
 			// next phase cannot interact with a still-displaced villager/minecart.
 			if (!teleport.restoreStarted) {
 				teleport.restoreStarted = true;
-				teleport.restoreClientEntities();
-				if (teleport.queueServerRestore() && teleport.settleWaitTicks++ < SERVER_RESTORE_WAIT_TICKS) {
-					return false;
+				if (!teleport.remoteServer) {
+					teleport.restoreClientEntities();
+					if (teleport.queueServerRestore() && teleport.settleWaitTicks++ < SERVER_RESTORE_WAIT_TICKS) {
+						return false;
+					}
 				}
-			} else if (!teleport.serverRestoreDone) {
+			} else if (!teleport.remoteServer && !teleport.serverRestoreDone) {
 				if (teleport.settleWaitTicks++ < SERVER_RESTORE_WAIT_TICKS) return false;
 			}
-			if (teleport.serverRestoreDone) teleport.restoreClientEntities();
+			if (!teleport.remoteServer && teleport.serverRestoreDone) teleport.restoreClientEntities();
 			teleport.entitySnapshots.clear();
 			active = null;
 			teleport.player.setNoGravity(teleport.prevNoGravity);
@@ -441,7 +458,14 @@ public final class SafeTeleport {
 		double dx = snapshot.position().x - cur.x;
 		double dz = snapshot.position().z - cur.z;
 		double dist = Math.sqrt(dx * dx + dz * dz);
-		if (dist <= PUSH_TOLERANCE || Math.abs(snapshot.position().y - cur.y) > 1.5) {
+		double dy = Math.abs(snapshot.position().y - cur.y);
+		if (dist <= PUSH_TOLERANCE && dy <= PUSH_TOLERANCE) {
+			this.pushTargetIndex++;
+			return false;
+		}
+		if (dy > PUSH_TOLERANCE) {
+			dev.trademaster.core.RerollController.debug("safe-tp: push-back entity " + snapshot.id()
+					+ " has vertical mismatch " + String.format("%.2f", dy) + ", cannot push back");
 			this.pushTargetIndex++;
 			return false;
 		}
@@ -545,7 +569,7 @@ public final class SafeTeleport {
 			return beginPushRound(mc, p, this.entitySnapshots.get(this.pushTargetIndex), snapshotEntity);
 		}
 		Vec3 next = this.pushPath.get(this.pushPathIndex++);
-		applyPushStep(p, next);
+		applyPushStep(mc, p, next);
 		return false;
 	}
 
@@ -617,7 +641,10 @@ public final class SafeTeleport {
 		if (contact == null) return stopPushRound();
 		if (p.position().distanceToSqr(contact) > 0.0025) {
 			Vec3 next = stepHorizontal(p.position(), contact, PUSH_STEP, this.pushFloorY);
-			if (next.distanceToSqr(p.position()) > 1.0E-8) applyPushStep(p, next);
+			if (next.distanceToSqr(p.position()) > 1.0E-8) {
+				if (!canPass(mc, p, next, true, false)) return stopPushRound();
+				applyPushStep(mc, p, next);
+			}
 			this.pushRoundTicks++;
 			return false;
 		}
@@ -675,8 +702,8 @@ public final class SafeTeleport {
 			this.pushPhaseTicks = 0;
 			return false;
 		}
-		if (canPass(mc, p, next, false, false)) {
-			applyPushStep(p, next);
+		if (canPass(mc, p, next, true, false)) {
+			applyPushStep(mc, p, next);
 		} else {
 			this.pushLastEntityPos = null;
 			this.pushStableTicks = 0;
@@ -710,9 +737,18 @@ public final class SafeTeleport {
 		double dx = snapshot.position().x - cur.x;
 		double dz = snapshot.position().z - cur.z;
 		double dist = Math.sqrt(dx * dx + dz * dz);
+		double dy = Math.abs(snapshot.position().y - cur.y);
 		dev.trademaster.core.RerollController.debug("safe-tp: push-back entity " + snapshot.id()
-				+ " round=" + this.pushRound + " dist=" + String.format("%.2f", dist));
-		if (dist <= PUSH_TOLERANCE || this.pushRound >= PUSH_MAX_ROUNDS) {
+				+ " round=" + this.pushRound + " dist=" + String.format("%.2f", dist)
+				+ " dy=" + String.format("%.2f", dy));
+		if ((dist <= PUSH_TOLERANCE && dy <= PUSH_TOLERANCE) || this.pushRound >= PUSH_MAX_ROUNDS) {
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		if (dy > PUSH_TOLERANCE) {
+			dev.trademaster.core.RerollController.debug("safe-tp: push-back vertical mismatch, finishing target");
 			this.pushTargetIndex++;
 			this.pushPhase = PushPhase.NEXT_TARGET;
 			this.pushPhaseTicks = 0;
@@ -735,14 +771,44 @@ public final class SafeTeleport {
 			if (returnPath == null) returnPath = planPath(mc, p, from, this.destination, false);
 			if (returnPath != null) {
 				this.pushReturnCycles++;
-				this.path = returnPath;
+				this.path = appendFallResetTail(mc, p, returnPath, this.destination);
 				this.index = 1;
 				this.settling = false;
 				this.guard.permitTp(from);
 				return false;
 			}
 		}
+		// already at destination (or no return path): reset the server's fall distance
+		// before handing control back, otherwise a descent during push-back can hurt
+		sendFallResetPackets(mc, this.destination);
 		return true;
+	}
+
+	/** Appends a tiny up-then-down pair just before the final point. The client's own
+	 * fallDistance reset is not sent to the server: the server only resets on a positive-dy
+	 * move packet, so a deep descent would apply fall damage on landing without this. */
+	private static List<Vec3> appendFallResetTail(Minecraft mc, LocalPlayer player, List<Vec3> path,
+			Vec3 to) {
+		if (path.size() < 2) return path;
+		Vec3 up = new Vec3(to.x, to.y + 0.05, to.z);
+		if (!canPass(mc, player, up, false, false)) return path;
+		List<Vec3> adjusted = new ArrayList<>(path);
+		adjusted.add(up);
+		adjusted.add(to);
+		return adjusted;
+	}
+
+	/** Raw position packets used only when no path tick remains (force/finish push-back):
+	 * target, tiny upward nudge (resets server fallDistance), target again. */
+	private static void sendFallResetPackets(Minecraft mc, Vec3 to) {
+		if (mc == null || mc.getConnection() == null) return;
+		Vec3 up = new Vec3(to.x, to.y + 0.05, to.z);
+		mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
+				to.x, to.y, to.z, false, false));
+		mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
+				up.x, up.y, up.z, false, false));
+		mc.getConnection().send(new ServerboundMovePlayerPacket.Pos(
+				to.x, to.y, to.z, false, false));
 	}
 
 	private static Vec3 stepHorizontal(Vec3 from, Vec3 to, double maxStep, double y) {
@@ -755,7 +821,13 @@ public final class SafeTeleport {
 		return new Vec3(from.x + dx * maxStep / d, y, from.z + dz * maxStep / d);
 	}
 
-	private void applyPushStep(LocalPlayer p, Vec3 pos) {
+	private void applyPushStep(Minecraft mc, LocalPlayer p, Vec3 pos) {
+		if (mc != null && mc.level != null) {
+			// entities entering the push-back route (or touched while retreating) must be
+			// snapshotted too, otherwise server-authoritative pushes would leave them displaced
+			snapshotEntitiesAt(mc, p, p.position(), this.entitySnapshots);
+			snapshotEntitiesAt(mc, p, pos, this.entitySnapshots);
+		}
 		p.setPos(pos.x, pos.y, pos.z);
 		p.setDeltaMovement(Vec3.ZERO);
 		p.fallDistance = 0.0f;
@@ -779,15 +851,17 @@ public final class SafeTeleport {
 	 * in place without touching server state off-thread. */
 	private void restoreEntities() {
 		if (this.entitySnapshots.isEmpty()) return;
-		this.restoreClientEntities();
-		this.queueServerRestore();
+		if (!this.remoteServer) {
+			this.restoreClientEntities();
+			this.queueServerRestore();
+		}
 		this.entitySnapshots.clear();
 	}
 
 	private void restoreClientEntities() {
 		if (this.entitySnapshots.isEmpty()) return;
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.level == null) return;
+		if (mc.level == null || !mc.level.dimension().equals(this.dimension)) return;
 		for (EntitySnapshot snapshot : this.entitySnapshots) {
 			restoreEntity(mc.level.getEntity(snapshot.id()), snapshot);
 		}
@@ -800,7 +874,7 @@ public final class SafeTeleport {
 		var server = mc.getSingleplayerServer();
 		if (server == null || mc.level == null) return false;
 		List<EntitySnapshot> snapshots = new ArrayList<>(this.entitySnapshots);
-		ResourceKey<Level> dimension = mc.level.dimension();
+		ResourceKey<Level> dimension = this.dimension;
 		this.serverRestoreDone = false;
 		try {
 			server.execute(() -> {
@@ -1019,6 +1093,7 @@ public final class SafeTeleport {
 		AABB box = player.getBoundingBox().move(
 				position.x - player.getX(), position.y - player.getY(), position.z - player.getZ());
 		if (!mc.level.noCollision(box)) return false;
+		if (hazardAt(mc, box)) return false;
 		if (avoidEntities && entityBlocked(mc, player, box)) return false;
 		return !requireFloor || hasFloor(mc, player, position);
 	}
@@ -1033,6 +1108,30 @@ public final class SafeTeleport {
 
 	/** True when a collision shape sits directly under the feet (within a few centimetres),
 	 * covering full blocks as well as slabs, carpets and the like. */
+	/** Non-colliding blocks the player must not stand or pass through during a teleport:
+	 * lava/fire/powder snow/cobweb/berry bush/wither rose would damage or trap the body. */
+	private static boolean hazardAt(Minecraft mc, AABB box) {
+		int minX = (int) Math.floor(box.minX);
+		int minY = (int) Math.floor(box.minY);
+		int minZ = (int) Math.floor(box.minZ);
+		int maxX = (int) Math.floor(box.maxX - 1.0E-7);
+		int maxY = (int) Math.floor(box.maxY - 1.0E-7);
+		int maxZ = (int) Math.floor(box.maxZ - 1.0E-7);
+		for (BlockPos pos : BlockPos.betweenClosed(minX, minY, minZ, maxX, maxY, maxZ)) {
+			var state = mc.level.getBlockState(pos);
+			if (state.is(net.minecraft.world.level.block.Blocks.LAVA)
+					|| state.is(net.minecraft.world.level.block.Blocks.FIRE)
+					|| state.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE)
+					|| state.is(net.minecraft.world.level.block.Blocks.POWDER_SNOW)
+					|| state.is(net.minecraft.world.level.block.Blocks.COBWEB)
+					|| state.is(net.minecraft.world.level.block.Blocks.SWEET_BERRY_BUSH)
+					|| state.is(net.minecraft.world.level.block.Blocks.WITHER_ROSE)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static boolean hasFloor(Minecraft mc, LocalPlayer player, Vec3 position) {
 		AABB box = player.getBoundingBox().move(
 				position.x - player.getX(),

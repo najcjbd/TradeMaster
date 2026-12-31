@@ -593,6 +593,19 @@ public final class RerollController {
 			stop(Component.translatable("trademaster.message.dimension_changed"), ChatFormatting.RED);
 			return;
 		}
+		// riding a vehicle makes server-side move packets ignore our position; the
+		// pipeline would think it teleported while the server snaps it back
+		if (player.isPassenger()) {
+			stop(Component.translatable("trademaster.message.player_riding"), ChatFormatting.RED);
+			return;
+		}
+		// Advance an active safe teleport even while sneaking: vanilla skips
+		// interactions while sneaking, but freezing the teleport mid-air leaves the
+		// player hanging with gravity disabled.
+		if (dev.trademaster.anticheat.SafeTeleport.isActive()
+				&& !dev.trademaster.anticheat.SafeTeleport.tick()) {
+			return;
+		}
 		// vanilla skips every block interaction while sneaking with a non-empty
 		// hand (and the offhand holds the lectern during runs): freeze the
 		// pipeline instead of burning retries into misleading failures
@@ -779,13 +792,6 @@ public final class RerollController {
 		// Auto-eat between actions: only when no strategy/executor/teleport owns the
 		// player, then pause the pipeline until it has eaten and restored the hotbar.
 		if (autoEatAllowed() && dev.trademaster.exec.AutoEat.maybeStart(client)) {
-			return;
-		}
-
-		// Server-friendly tp: the strategy/guardian started a small-step move. Its
-		// phase must not tick until arrival; the continuation runs on completion.
-		if (dev.trademaster.anticheat.SafeTeleport.isActive()
-				&& !dev.trademaster.anticheat.SafeTeleport.tick()) {
 			return;
 		}
 
@@ -1873,6 +1879,15 @@ public final class RerollController {
 		}
 		if (!(player.containerMenu instanceof MerchantMenu menu)) {
 			if (lockExecutor != null) {
+				if (lockExecutor.menu() != player.containerMenu && !lockExecutor.closing()
+						&& !lockExecutor.purchaseSent()) {
+					// the menu vanished before the purchase click was sent: this is a
+					// rejection, not an uncertain purchase (never tick stage 1 on a dead menu)
+					lockExecutor = null;
+					lockInteracted = false;
+					lockRejected(client, s);
+					return;
+				}
 				// the executor closes the menu in its second-to-last stage and reports
 				// DONE one tick later; keep ticking it here or the lock never completes
 				switch (lockExecutor.tick()) {

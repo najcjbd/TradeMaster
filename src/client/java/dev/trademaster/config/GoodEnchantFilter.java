@@ -93,12 +93,15 @@ public final class GoodEnchantFilter {
 		String lowText = spec.substring(0, dots);
 		String highText = spec.substring(dots + 2);
 		Integer low = lowText.isEmpty() ? 1 : parseLevel(lowText);
-		Integer high = highText.isEmpty() ? 0 : parseLevel(highText);
+		boolean highOpen = highText.isEmpty();
+		Integer high = highOpen ? 0 : parseLevel(highText);
 		if (low == null || high == null) return null;
 		// a lower 0 in a range is the "present" sentinel (0.. → 1..)
 		int min = low == 0 ? 1 : low;
 		if (min < 1) return null;
-		if (high > 0 && high < min) return null;
+		// an explicit upper bound of 0 is not the open sentinel: it can never be a
+		// valid inclusive range and must not silently mean "any level"
+		if (!highOpen && (high == 0 || high < min)) return null;
 		return GoodSpec.GoodEnchant.range(id, min, high);
 	}
 

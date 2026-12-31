@@ -293,7 +293,13 @@ public class TradeMasterScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(KeyEvent input) {
-		if (super.keyPressed(input)) return true;
+		var before = this.getFocused();
+		boolean handled = super.keyPressed(input);
+		if (this.getFocused() != before && !isActiveList(this.getFocused())) {
+			blurActiveListFields(-1.0E9, -1.0E9);
+		}
+		if (handled) return true;
+		if (!listOwnsKeyboard()) return false;
 		if (this.enchantmentsList != null && this.enchantmentsList.keyPressed(input)) return true;
 		if (this.settingsList != null && this.settingsList.keyPressed(input)) return true;
 		if (this.aliasesList != null && this.aliasesList.keyPressed(input)) return true;
@@ -304,6 +310,7 @@ public class TradeMasterScreen extends Screen {
 
 	@Override
 	public boolean charTyped(CharacterEvent input) {
+		if (!listOwnsKeyboard()) return super.charTyped(input);
 		if (this.enchantmentsList != null && this.enchantmentsList.charTyped(input)) return true;
 		if (this.settingsList != null && this.settingsList.charTyped(input)) return true;
 		if (this.aliasesList != null && this.aliasesList.charTyped(input)) return true;
@@ -373,6 +380,19 @@ public class TradeMasterScreen extends Screen {
 			case OFFERS -> this.offersList;
 			case VILLAGERS -> this.villagersList;
 		};
+	}
+
+	/** True when {@code widget} is the active tab's list (nested edit fields are not
+	 * separate screen children, so the list owns keyboard routing while editing). */
+	private boolean isActiveList(Object widget) {
+		ClickableList list = activeList();
+		return list != null && list == widget;
+	}
+
+	/** Whether screen-level key/char events belong to the active list's edit fields. */
+	private boolean listOwnsKeyboard() {
+		var focused = this.getFocused();
+		return focused == null || isActiveList(focused);
 	}
 
 	/** Deliberate primary click anywhere on the screen (tabs, buttons, background): commit

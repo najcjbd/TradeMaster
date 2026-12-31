@@ -53,6 +53,7 @@ public class ConnectionMixin {
 			// a fresh connection may point at a different server: forget the last
 			// session's VisibleTraders discovery until its payload proves it again
 			VisibleTradersCompat.reset();
+			DetectionHub.resetSession();
 		} else if (packet instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket custom) {
 			VisibleTradersCompat.onServerCustomPayload(custom);
 		}

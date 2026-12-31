@@ -51,6 +51,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	// freeze the raw translation keys into maLiLib's getTranslatedName().
 	public static final ConfigHotkey HOTKEY_START_STOP = new ConfigHotkey("startStop", "R", "", "");
 	public static final ConfigHotkey HOTKEY_PICK_POSITION = new ConfigHotkey("pickPosition", "P", "", "");
+	private static boolean registered = false;
 
 	private final List<IConfigBase> genericOptions = new ArrayList<>();
 
@@ -92,31 +93,41 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	/** Called from maLiLib's InitializationHandler after maLiLib finished its own
 	 * init. The unified jar only "recommends" maLiLib, so the loader does NOT
 	 * guarantee our entrypoint runs after maLiLib's. */
-	public static void register() {
-		ConfigManager.getInstance().registerConfigHandler(TradeMaster.MOD_ID, INSTANCE);
-		Registry.CONFIG_SCREEN.registerConfigScreenFactory(new ModInfo(
-				TradeMaster.MOD_ID, "Trade Master",
-				() -> (GuiBase) INSTANCE.get(Minecraft.getInstance().gui.screen())));
-		InputEventHandler.getKeybindManager().registerKeybindProvider(INSTANCE);
-		HOTKEY_START_STOP.getKeybind().setCallback((action, key) -> {
-			// activateOn=BOTH fires on press AND release; act on the press edge
-			// only or toggle() fires twice and cancels itself out (R20-9)
-			if (key.getSettings().getActivateOn() == KeyAction.BOTH && action != KeyAction.PRESS) return false;
-			Minecraft client = Minecraft.getInstance();
-			if (client.player == null) return false;
-			RerollController.toggle();
-			return true;
-		});
-		HOTKEY_PICK_POSITION.getKeybind().setCallback((action, key) -> {
-			if (key.getSettings().getActivateOn() == KeyAction.BOTH && action != KeyAction.PRESS) return false;
-			Minecraft client = Minecraft.getInstance();
-			if (client.player == null) return false;
-			PositionPicker.onHotkey();
-			return true;
-		});
-		TradeMaster.LOGGER.info("Registered config screen and hotkeys with maLiLib");
-		TradeMaster.LOGGER.info("Config screen registry now contains: {}",
-				Registry.CONFIG_SCREEN.getAllModsWithConfigScreens().stream().map(ModInfo::modId).toList());
+	public static synchronized void register() {
+		if (registered) return;
+		try {
+			ConfigManager.getInstance().registerConfigHandler(TradeMaster.MOD_ID, INSTANCE);
+			Registry.CONFIG_SCREEN.registerConfigScreenFactory(new ModInfo(
+					TradeMaster.MOD_ID, "Trade Master",
+					() -> (GuiBase) INSTANCE.get(Minecraft.getInstance().gui.screen())));
+			InputEventHandler.getKeybindManager().registerKeybindProvider(INSTANCE);
+			HOTKEY_START_STOP.getKeybind().setCallback((action, key) -> {
+				// activateOn=BOTH fires on press AND release; act on the press edge
+				// only or toggle() fires twice and cancels itself out (R20-9)
+				if (key.getSettings().getActivateOn() == KeyAction.BOTH && action != KeyAction.PRESS) return false;
+				Minecraft client = Minecraft.getInstance();
+				if (client.player == null) return false;
+				RerollController.toggle();
+				return true;
+			});
+			HOTKEY_PICK_POSITION.getKeybind().setCallback((action, key) -> {
+				if (key.getSettings().getActivateOn() == KeyAction.BOTH && action != KeyAction.PRESS) return false;
+				Minecraft client = Minecraft.getInstance();
+				if (client.player == null) return false;
+				PositionPicker.onHotkey();
+				return true;
+			});
+			registered = true;
+			TradeMaster.LOGGER.info("Registered config screen and hotkeys with maLiLib");
+			TradeMaster.LOGGER.info("Config screen registry now contains: {}",
+					Registry.CONFIG_SCREEN.getAllModsWithConfigScreens().stream().map(ModInfo::modId).toList());
+		} catch (Throwable t) {
+			TradeMaster.LOGGER.error("Failed to register with maLiLib; native keybinds and built-in screen remain active", t);
+		}
+	}
+
+	public static boolean isRegistered() {
+		return registered;
 	}
 
 	/** maLiLib values are wrappers: the config enums stay free of maLiLib classes, so

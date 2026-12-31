@@ -176,6 +176,11 @@ public class LockTradeExecutor {
 				// SELECT_TRADE alone costs nothing: if the offers regenerated since
 				// it went out (the resync packet can land between stages), abort
 				// before the PICKUP click so the server never deducts a drifted price
+				if (client.player.containerMenu != this.menu) {
+					// the menu vanished before the purchase click: nothing was sent, so
+					// this must stay a clean rejection (never set purchaseSent / voucher)
+					return Result.FAILED;
+				}
 				if (!slotStillMatches()) {
 					this.drifted = true;
 					return Result.FAILED;

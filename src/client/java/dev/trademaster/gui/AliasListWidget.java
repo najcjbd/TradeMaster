@@ -185,7 +185,8 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 	 * create) another row's conflict, and a single pass in id order would silently
 	 * drop the earlier row's draft. */
 	public void flushEdits() {
-		for (int pass = 0; pass < 8; pass++) {
+		int maxPasses = Math.max(8, this.children().size() + 1);
+		for (int pass = 0; pass < maxPasses; pass++) {
 			boolean progress = false;
 			for (AliasRow row : this.children()) {
 				if (row.applyDraft()) progress = true;

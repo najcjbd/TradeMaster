@@ -39,15 +39,21 @@ public final class SmoothRotation {
 			// -90° yaw; nothing to turn towards, so complete immediately
 			isRotated = true;
 			duration = 0;
+			elapsedTime = 0;
+			prevTimeNanos = 0;
 			return;
 		}
-		double horizontal = Math.sqrt(dx * dx + dz * dz);
-		destPitch = Mth.wrapDegrees((float) (-(Mth.atan2(dy, horizontal) * 57.2957763671875)));
-		destYaw = Mth.wrapDegrees((float) (Mth.atan2(dz, dx) * 57.2957763671875) - 90.0F);
 		startPitch = mc.player.getXRot();
 		startYaw = mc.player.getYRot();
+		double horizontal = Math.sqrt(dx * dx + dz * dz);
+		destPitch = Mth.wrapDegrees((float) (-(Mth.atan2(dy, horizontal) * 57.2957763671875)));
+		destYaw = horizontal < 1.0E-7 ? startYaw
+				: Mth.wrapDegrees((float) (Mth.atan2(dz, dx) * 57.2957763671875) - 90.0F);
 		if (destPitch == startPitch && destYaw == startYaw) {
 			isRotated = true;
+			duration = 0;
+			elapsedTime = 0;
+			prevTimeNanos = 0;
 			return;
 		}
 		duration = speed / 10f;
@@ -62,11 +68,16 @@ public final class SmoothRotation {
 		if (mc.player == null) return;
 		mc.player.lookAt(EntityAnchorArgument.Anchor.EYES, target);
 		isRotated = true;
+		duration = 0;
+		elapsedTime = 0;
+		prevTimeNanos = 0;
 	}
 
 	public static void reset() {
 		isRotated = false;
 		duration = 0;
+		elapsedTime = 0;
+		prevTimeNanos = 0;
 	}
 
 	public static void renderTick() {

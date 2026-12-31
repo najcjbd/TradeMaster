@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -182,6 +183,46 @@ public class SafeTeleportEntityClientGameTest implements FabricClientGameTest {
 				context.waitTicks(5);
 				assertEntityNear(context, world, lateId, latePos, "villager spawned into path");
 				System.out.println("[TM-GAMETEST] dynamically captured late villager ok");
+
+				// 5. A long descent must not deal server-side fall damage (the server resets
+				// its fall distance only on a positive-dy move packet; client fallDistance=0
+				// is not transmitted).
+				world.getServer().runCommand("fill 6 103 2 7 103 3 minecraft:stone");
+				Vec3 highStart = new Vec3(6.5, 104.0, 2.5);
+				Vec3 lowDest = new Vec3(2.5, 100.0, 2.5);
+				world.getServer().runCommand("tp @p 6.5 104 2.5");
+				context.waitFor((Minecraft mc) -> mc.player != null
+						&& mc.player.position().distanceTo(highStart) < 0.3, 100);
+				context.waitTicks(5);
+				float healthBefore = context.computeOnClient((Minecraft mc) -> mc.player.getHealth());
+				context.runOnClient((Minecraft mc) -> {
+					MovementGuard fallGuard = new MovementGuard();
+					fallGuard.start(mc.player.position());
+					if (!SafeTeleport.start(lowDest, fallGuard, null, false)) {
+						throw new AssertionError("descent safe tp did not start");
+					}
+				});
+				finishTeleport(context);
+				context.waitTicks(15);
+				context.runOnClient((Minecraft mc) -> {
+					if (mc.player == null || mc.player.position().distanceTo(lowDest) > 0.6) {
+						throw new AssertionError("descent TP did not arrive: "
+								+ (mc.player == null ? "null" : mc.player.position()));
+					}
+					if (mc.player.getHealth() < healthBefore - 0.01f) {
+						throw new AssertionError("descent safe tp caused fall damage: health "
+								+ mc.player.getHealth() + " < " + healthBefore);
+					}
+				});
+				world.getServer().computeOnServer(server -> {
+					ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
+					if (sp.getHealth() < healthBefore - 0.01f) {
+						throw new AssertionError("descent safe tp caused server fall damage: health "
+								+ sp.getHealth() + " < " + healthBefore);
+					}
+					return true;
+				});
+				System.out.println("[TM-GAMETEST] descent safe tp avoids fall damage ok");
 			} finally {
 				context.runOnClient((Minecraft mc) -> SafeTeleport.abort());
 			}

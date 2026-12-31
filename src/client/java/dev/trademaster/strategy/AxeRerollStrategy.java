@@ -79,15 +79,17 @@ public class AxeRerollStrategy implements RerollStrategy {
 			return StepResult.failed(Component.literal("TradeMaster: player/level unavailable"));
 		}
 		this.phaseTicks++;
-		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.phaseTicks > PHASE_TIMEOUT_TICKS) {
-			if (this.phase == Phase.PLACE && this.tpReturnPos == null) this.placementBlocked = true;
-			return StepResult.failed(Component.translatable("trademaster.error.reroll-timeout"));
-		}
-		return switch (this.phase) {
+		StepResult result = switch (this.phase) {
 			case BREAK -> tickBreak(mc, session);
 			case PICKUP -> tickPickup(mc, session);
 			case PLACE -> tickPlace(mc, session);
 		};
+		if (result.step() != RerollStrategy.Step.RUNNING) return result;
+		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.phaseTicks > PHASE_TIMEOUT_TICKS) {
+			if (this.phase == Phase.PLACE && this.tpReturnPos == null) this.placementBlocked = true;
+			return StepResult.failed(Component.translatable("trademaster.error.reroll-timeout"));
+		}
+		return result;
 	}
 
 	private StepResult tickBreak(Minecraft mc, RunSession session) {
@@ -197,8 +199,8 @@ public class AxeRerollStrategy implements RerollStrategy {
 				e -> RigTarget.workItem() != null && e.getItem().is(RigTarget.workItem())
 						&& e.position().distanceTo(center) <= 4);
 		if (!drops.isEmpty()) this.seenDrop = true;
-		if ((drops.isEmpty() && (this.seenDrop || this.phaseTicks > 20))
-				|| this.phaseTicks > 60) {
+		if ((drops.isEmpty() && (this.seenDrop || this.phaseTicks > 40))
+				|| this.phaseTicks > 90) {
 			this.phase = Phase.PLACE;
 			this.phaseTicks = 0;
 			this.look.reset();

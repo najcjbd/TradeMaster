@@ -69,7 +69,11 @@ public class TradeMatcher {
 		public boolean resultMatches(ItemStack stack) {
 			if (stack == null || stack.isEmpty()) return false;
 			if (!this.result.is(Items.ENCHANTED_BOOK)) {
-				if (!stack.is(this.result.getItem()) || stack.getCount() < this.result.getCount()) return false;
+				// a good's result components (name/enchantments/match filter) are part of
+				// its identity: a regenerated offer with another variant must drift, not be
+				// bought and then fail the component-exact inventory proof
+				if (!ItemStack.isSameItemSameComponents(stack, this.result)
+						|| stack.getCount() < this.result.getCount()) return false;
 				GoodSpec good = this.parts.isEmpty() ? null
 						: TradeMasterConfig.INSTANCE.goodFor(this.parts.get(0).id());
 				return good != null && good.matches(stack);
@@ -169,7 +173,7 @@ public class TradeMatcher {
 				}
 				EnchantmentTarget target = config.enchantments.get(id);
 				if (target == null || !target.enabled()) return true;
-				if (config.isAirItem(config.specFor(id).result())) return true;
+				if (!targetResultUsable(id)) return true;
 				if (!registryTradeable(id)) return true;
 			}
 			return false;
@@ -278,8 +282,14 @@ public class TradeMatcher {
 	 * that no villager can ever offer. */
 	public static boolean targetMatchable(EnchantmentTarget target) {
 		if (targetPriceUnreachable(target)) return false;
-		if (TradeMasterConfig.INSTANCE.isAirItem(TradeMasterConfig.INSTANCE.specFor(target.id()).result())) return false;
+		if (!targetResultUsable(target.id())) return false;
 		return registryTradeable(target.id());
+	}
+
+	/** Whether this enchantment target's configured result is the enchanted book it
+	 * matches; an air result explicitly disables the row, any other item is unusable. */
+	private static boolean targetResultUsable(Identifier id) {
+		return TradeOfferSpec.ENCHANTED_BOOK.equals(TradeMasterConfig.INSTANCE.specFor(id).result());
 	}
 
 	/** The lowest price at which a target can ever be offered (see
@@ -454,8 +464,8 @@ public class TradeMatcher {
 				// alive — live primary needs decide that)
 				EnchantmentTarget target = this.targets.get(id);
 				if (target == null || level < target.level()) continue;
-				// an AIR result in the spec switches that row off from the offers table
-				if (TradeMasterConfig.INSTANCE.isAirItem(TradeMasterConfig.INSTANCE.specFor(id).result())) {
+				// an AIR or non-book result in the spec switches that row off from the offers table
+				if (!targetResultUsable(id)) {
 					continue;
 				}
 				parts.add(new MatchPart(id, level));
@@ -713,8 +723,8 @@ public class TradeMatcher {
 			// ride along as a combo passenger on someone else's budget
 			if (!this.huntPrices.containsKey(target.id())
 					&& targetPriceUnreachable(target)) continue;
-			// a row switched off with an AIR result is not offered either
-			if (TradeMasterConfig.INSTANCE.isAirItem(TradeMasterConfig.INSTANCE.specFor(target.id()).result())) continue;
+			// a row switched off with an AIR/other result is not offered either
+			if (!targetResultUsable(target.id())) continue;
 			// refresh the target reference: the user may have edited level/price
 			// mid-run and tryMatch's level check reads from this map
 			this.targets.put(target.id(), target);

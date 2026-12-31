@@ -443,7 +443,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 
 		protected static EditBox field(String name, String value) {
 			EditBox box = new EditBox(Minecraft.getInstance().font, 0, 0, 40, 14, Component.literal(name));
-			box.setMaxLength(128);
+			box.setMaxLength(Math.max(128, value == null ? 0 : value.length()));
 			McEditBox.setValue(box, value);
 			box.setResponder(text -> {});
 			return box;
@@ -583,6 +583,20 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		}
 	}
 
+	/** Drops a custom good and every key-addressed naming/history reference to it, so
+	 * reusing the generated id later cannot inherit stale alias or villager-name state. */
+	private static void removeGood(TradeMasterConfig config, Identifier id) {
+		if (id == null) return;
+		config.goods.removeIf(good -> good != null && id.equals(good.id()));
+		config.customEnchantNames.remove(id);
+		config.aliasChoices.entrySet().removeIf(entry -> id.equals(entry.getValue()));
+		config.nameHistory.entrySet().removeIf(entry -> id.equals(entry.getValue()));
+		for (TradeMasterConfig.PendingUnproven entry : config.pendingUnproven) {
+			entry.targets.remove(id);
+		}
+		config.pendingUnproven.removeIf(entry -> entry.targets.isEmpty());
+	}
+
 	/** One custom good. The result item is the good's identity, so it is shown as a
 	 * label; the row edits its amount, its price cap and its cost slots, and carries an
 	 * enable toggle plus a remove button on the right. */
@@ -660,6 +674,15 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			}
 			GoodSpec updated = existing.withTrade(amount, price, List.copyOf(costs));
 			if (updated.equals(existing)) return;
+			if (existing.enabled()
+					&& !dev.trademaster.matching.TradeMatcher.goodMatchable(existing)
+					&& dev.trademaster.matching.TradeMatcher.goodMatchable(updated)) {
+				String conflict = AliasListWidget.enableConflict(updated);
+				if (conflict != null) {
+					this.errorKey = conflict;
+					return;
+				}
+			}
 			config.goods.set(config.goods.indexOf(existing), updated);
 			config.save();
 		}
@@ -676,7 +699,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			GoodSpec existing = config.goodFor(this.id);
 			if (existing == null) return false;
 			if (click.x() >= removeX && click.x() < removeX + 16) {
-				config.goods.remove(existing);
+				removeGood(config, existing.id());
 				config.save();
 				if (this.rebuild != null) this.rebuild.run();
 				return true;
@@ -821,8 +844,9 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			// max, so seeding first and raising the cap later showed a cut-off filter
 			// and committed that cut text on the first keystroke
 			this.field = field(kind.labelKey, "");
-			this.field.setMaxLength(kind == Kind.NBT || kind == Kind.NBT_EXCLUDE ? 4096
-					: kind == Kind.ENCHANTMENTS ? 1024 : 128);
+			int cap = kind == Kind.NBT || kind == Kind.NBT_EXCLUDE ? 4096
+					: kind == Kind.ENCHANTMENTS ? 1024 : 128;
+			this.field.setMaxLength(Math.max(cap, this.committed.length()));
 			McEditBox.setValue(this.field, this.committed);
 			this.field.setResponder(text -> {
 				this.errorKey = null;

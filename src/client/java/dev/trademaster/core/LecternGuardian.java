@@ -121,6 +121,10 @@ public class LecternGuardian {
 			return finishWithReturn(mc, session);
 		}
 		if (!present && this.mode == Mode.BREAK_ONLY) {
+			// only a SERVER-confirmed break may release the claim or start the pickup
+			// timeout: a client-predicted break can still be rolled back, and the drop
+			// entity only spawns after the server processes the break
+			if (!brokenConfirmed) return StepResult.RUNNING;
 			// the lectern just broke: collect its drop first, exactly like REFRESH, or
 			// it stays on the ground and restock eventually burns the inventory stock.
 			// Nothing auto-collects it here (no hopper), so with tpToItem off this waits
@@ -129,10 +133,6 @@ public class LecternGuardian {
 			if (tickPickupDrops(mc, session, player, lecternPos)) {
 				return StepResult.RUNNING;
 			}
-			// only a SERVER-confirmed break may release the claim: a rejected break is
-			// rolled back within a round trip, and finishing now would leave the villager
-			// claimed (a later ENSURE sees the lectern present and reports DONE)
-			if (!brokenConfirmed) return StepResult.RUNNING;
 			return finishWithReturn(mc, session);
 		}
 
@@ -272,8 +272,10 @@ public class LecternGuardian {
 						&& e.position().distanceTo(center) <= 4);
 		this.pickupTicks++;
 		if (!drops.isEmpty()) this.seenDrop = true;
-		if ((drops.isEmpty() && (this.seenDrop || this.pickupTicks > 20))
-				|| this.pickupTicks > 60) {
+		// the server's drop entity can trail the client-predicted block removal by a
+				// round trip (or more under lag); wait longer before latching "no drop"
+				if ((drops.isEmpty() && (this.seenDrop || this.pickupTicks > 40))
+						|| this.pickupTicks > 90) {
 			this.pickupDone = true;
 			this.pickupTicks = 0;
 			this.seenDrop = false;

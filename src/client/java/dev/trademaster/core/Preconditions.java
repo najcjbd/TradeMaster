@@ -53,6 +53,7 @@ public final class Preconditions {
 		if (player == null || client.level == null) {
 			return Component.literal("not in game");
 		}
+		if (player.isPassenger()) return Component.translatable("trademaster.message.player_riding");
 
 		if (lectern == null) return missing("trademaster.settings.lecternPos");
 		if (config.summonButtonPos == null) return missing("trademaster.settings.summonButtonPos");

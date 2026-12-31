@@ -229,6 +229,40 @@ public final class RigTarget {
 	 * used (destroyed — or, with the guard on, down to its last few points), so the mod
 	 * moves on to the NEXT tool and only fails when none is left. It is cleared by
 	 * {@link #clearToolLock()} at run start / when the block changes. */
+	/** Index (0..35) or offhand slot 40 of the best carried copy matching {@code matcher}
+	 * by the same tie-break chooseTool uses: healthy copy first when preventAxeBreaking
+	 * is on, then remaining durability, then Unbreaking level. -1 when none is carried. */
+	public static int bestSlot(LocalPlayer player, java.util.function.Predicate<ItemStack> matcher) {
+		boolean guard = TradeMasterConfig.INSTANCE.preventAxeBreaking;
+		int healthySlot = -1, healthyRem = -1, healthyUnb = -1;
+		int anySlot = -1, anyRem = -1, anyUnb = -1;
+		for (int pass = 0; pass < 37; pass++) {
+			int slot = pass < 36 ? pass : 40;
+			ItemStack stack = pass < 36 ? player.getInventory().getItem(pass) : player.getOffhandItem();
+			if (stack.isEmpty() || !matcher.test(stack)) continue;
+			int remaining = remainingDurability(stack);
+			int unbreaking = unbreakingLevel(stack);
+			if (anySlot < 0 || remaining > anyRem
+					|| (remaining == anyRem && unbreaking > anyUnb)) {
+				anySlot = slot;
+				anyRem = remaining;
+				anyUnb = unbreaking;
+			}
+			if (!isNearlyBroken(stack) && (healthySlot < 0 || remaining > healthyRem
+					|| (remaining == healthyRem && unbreaking > healthyUnb))) {
+				healthySlot = slot;
+				healthyRem = remaining;
+				healthyUnb = unbreaking;
+			}
+		}
+		return guard && healthySlot >= 0 ? healthySlot : anySlot;
+	}
+
+	/** Best carried copy of a specific tool item; see {@link #bestSlot}. */
+	public static int bestToolSlot(LocalPlayer player, Item tool) {
+		return bestSlot(player, stack -> stack.getItem() == tool);
+	}
+
 	public static @Nullable Item chooseTool(BlockState state, List<ItemStack> carried, RandomSource random) {
 		Block block = workBlock();
 		if (lockedTool != null && lockedBlock == block && hasUsable(carried, lockedTool)) {
@@ -332,7 +366,11 @@ public final class RigTarget {
 	/** Whether a stack is down to the last few durability points (the preventAxeBreaking
 	 * threshold, 5 as before). Non-damageable stacks are never nearly broken. */
 	public static boolean isNearlyBroken(ItemStack stack) {
-		return stack.isDamageableItem() && stack.getMaxDamage() - stack.getDamageValue() <= 5;
+		return !isUnbreakable(stack) && stack.isDamageableItem() && stack.getMaxDamage() - stack.getDamageValue() <= 5;
+	}
+
+	private static boolean isUnbreakable(ItemStack stack) {
+		return stack.get(net.minecraft.core.component.DataComponents.UNBREAKABLE) != null;
 	}
 
 	/** The Unbreaking level of a stack, 0 when it has none. Read from the stack's own
@@ -350,6 +388,7 @@ public final class RigTarget {
 
 	/** How much durability is left, 0 for a non-damageable stack. */
 	public static int remainingDurability(ItemStack stack) {
+		if (isUnbreakable(stack)) return Integer.MAX_VALUE;
 		if (!stack.isDamageableItem()) return 0;
 		return Math.max(0, stack.getMaxDamage() - stack.getDamageValue());
 	}
