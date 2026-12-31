@@ -54,6 +54,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	private static boolean registered = false;
 
 	private final List<IConfigBase> genericOptions = new ArrayList<>();
+	private static final java.util.Map<Object, OptionEntry<?>> OPTION_CACHE = new java.util.HashMap<>();
+	private boolean labelsStale = false;
 
 	// mirrors of the model, kept in sync on open/apply
 	private ConfigOptionList optReroll, optDetection, optNonBookDisposal;
@@ -149,19 +151,25 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		@Override public String getDisplayName() { return I18n.get(this.translationKey.apply(this.value)); }
 		@Override public IConfigOptionListEntry cycle(boolean forward) {
 			int next = Math.floorMod(this.value.ordinal() + (forward ? 1 : -1), this.values.length);
-			return new OptionEntry<>(this.values[next], this.values, this.translationKey);
+			return option(this.values[next], this.values, this.translationKey);
 		}
 		@Override public IConfigOptionListEntry fromString(String text) {
 			for (T candidate : this.values) {
-				if (candidate.name().equals(text)) return new OptionEntry<>(candidate, this.values, this.translationKey);
+				if (candidate.name().equals(text)) return option(candidate, this.values, this.translationKey);
 			}
 			return this;
 		}
+		@Override public boolean equals(Object o) {
+			return o instanceof OptionEntry<?> e && this.value == e.value;
+		}
+		@Override public int hashCode() { return this.value.hashCode(); }
 	}
 
+	@SuppressWarnings("unchecked")
 	private static <T extends Enum<T>> OptionEntry<T> option(T value, T[] values,
 			Function<T, String> translationKey) {
-		return new OptionEntry<>(value, values, translationKey);
+		return (OptionEntry<T>) OPTION_CACHE.computeIfAbsent(value,
+				ignored -> new OptionEntry<>(value, values, translationKey));
 	}
 
 	@SuppressWarnings("unchecked")
@@ -617,10 +625,16 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		return get(null);
 	}
 
+	@Override
+	public void onLanguageChanged(String language) {
+		this.labelsStale = true;
+	}
+
 	public GuiBase get(@Nullable Screen parent) {
 		TradeMaster.LOGGER.info("maLiLib requested the Trade Master config screen");
 		refreshHotkeyLabels();
-		if (this.genericOptions.isEmpty()) {
+		if (this.genericOptions.isEmpty() || this.labelsStale) {
+			this.labelsStale = false;
 			buildOptions();
 		}
 		refreshFromModel();

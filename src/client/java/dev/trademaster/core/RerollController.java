@@ -1802,7 +1802,9 @@ public final class RerollController {
 		Component failedFullReason = null;
 		if (!lockSlotPrepared) {
 			boolean hasRoom = Preconditions.hasFreeSlot(player);
-			if (!hasRoom && s.matchedTrade != null) {
+			if (!hasRoom && s.lockRoomCosts != null) {
+				hasRoom = Preconditions.hasRoomForLock(player, s.lockRoomCosts, s.lockRoomResult);
+			} else if (!hasRoom && s.matchedTrade != null) {
 				hasRoom = Preconditions.hasRoomForLock(player,
 						s.matchedTrade.purchase().chargedCosts(), s.matchedTrade.purchase().result());
 			}
@@ -1837,8 +1839,12 @@ public final class RerollController {
 					phaseTicks = 0;
 				}
 				boolean roomNow = Preconditions.hasFreeSlot(player)
-						|| (s.matchedTrade != null && Preconditions.hasRoomForLock(player,
-								s.matchedTrade.purchase().chargedCosts(), s.matchedTrade.purchase().result()));
+						|| (s.lockRoomCosts != null && Preconditions.hasRoomForLock(
+								player, s.lockRoomCosts, s.lockRoomResult))
+						|| (s.lockRoomCosts == null && s.matchedTrade != null
+								&& Preconditions.hasRoomForLock(player,
+										s.matchedTrade.purchase().chargedCosts(),
+										s.matchedTrade.purchase().result()));
 				if (!roomNow) {
 					// no room for the book the lock purchase would yield: it would
 					// be dropped on the ground (possibly into the void). Stop before
@@ -2020,6 +2026,8 @@ public final class RerollController {
 				previewReroll(client, s);
 				return;
 			}
+			s.lockRoomCosts = OfferCosts.chargedCostSlots(offer);
+			s.lockRoomResult = offer.getResult().copy();
 			if (!Preconditions.checkLockMaterials(player, offer)) {
 				// the matched offer became unaffordable (emeralds spent manually):
 				// the villager is still unlocked, so treat it like a drift — give the
@@ -2032,7 +2040,14 @@ public final class RerollController {
 				return;
 			}
 			if (!Preconditions.hasRoomForLock(player, offer)) {
+				// The live offer is fuller/less stackable than the pre-check expected:
+				// close and run the disposer (the pre-check now uses lockRoomCosts, so
+				// a failed deposit rechecks this exact offer and stops cleanly).
 				closeMerchantMenuIfOpen(client);
+				lockSlotPrepared = false;
+				lockInteracted = false;
+				if (depositor == null) depositor = createBookDisposal();
+				if (depositor != null) return;
 				stop(Component.translatable("trademaster.message.inventory_full"), ChatFormatting.RED);
 				return;
 			}
@@ -2408,6 +2423,7 @@ public final class RerollController {
 			// different offer/trade!), so the acquired book stops being hunted and
 			// the never-purchased match does not get a bogus price mark
 			TradeMatcher.MatchedTrade actual = bought != null ? bought : s.matchedTrade;
+			s.namingTrade = combinedNamingTrade(s.matchedTrade, actual);
 			TradeMatcher.MatchedBook purchased = actual.purchase();
 			if (TradeMasterConfig.INSTANCE.huntCheaper && purchased.parts().size() == 1) {
 				// The hunt mark only ever moves DOWN: it records the price actually
@@ -2507,6 +2523,23 @@ public final class RerollController {
 		return false;
 	}
 
+	/** Naming lists every qualifying book the locked villager is being credited for:
+	 * the matched set plus an emergency-bought offer that was not part of it. */
+	private static TradeMatcher.MatchedTrade combinedNamingTrade(
+			TradeMatcher.MatchedTrade matched, TradeMatcher.MatchedTrade actual) {
+		if (matched == null) return actual;
+		if (actual == null || actual == matched) return matched;
+		java.util.List<TradeMatcher.MatchedBook> books = new ArrayList<>(matched.books());
+		for (TradeMatcher.MatchedBook book : actual.books()) {
+			boolean sameOffer = false;
+			for (TradeMatcher.MatchedBook prev : books) {
+				if (prev.offerIndex() == book.offerIndex()) { sameOffer = true; break; }
+			}
+			if (!sameOffer) books.add(book);
+		}
+		return new TradeMatcher.MatchedTrade(List.copyOf(books), matched.consumed(), matched.needsVersion());
+	}
+
 	private static void tickName(Minecraft client, LocalPlayer player, RunSession s) {
 		if (namingExecutor == null) {
 			// a fresh tag costs one level: below that, naming is temporarily turned
@@ -2565,7 +2598,8 @@ public final class RerollController {
 				}
 				debug("naming: slot freed, proceeding");
 			}
-			namingExecutor = new NamingExecutor(s, s.matchedTrade);
+			namingExecutor = new NamingExecutor(s,
+					s.namingTrade != null ? s.namingTrade : s.matchedTrade);
 			phaseTicks = 0; // the naming timeout starts when the executor actually begins
 			return;
 		}
@@ -2720,6 +2754,8 @@ public final class RerollController {
 			}
 		}
 		TradeMatcher.MatchedTrade hit = s.matcher.tryMatch(snapshot.offers(), snapshot::isPreview);
+		s.lockRoomCosts = null;
+		s.lockRoomResult = null;
 
 		// the match budget is the config's, not the player's: a combo's price can
 		// exceed the carried emeralds even though every single target fits its own
@@ -2740,6 +2776,8 @@ public final class RerollController {
 				int alt = player == null ? -1 : cheapestAffordableBookSlot(snapshot.offers(), player, snapshot::isPreview);
 				if (alt >= 0) {
 					MerchantOffer altOffer = snapshot.offers().get(alt);
+					s.lockRoomCosts = OfferCosts.chargedCostSlots(altOffer);
+					s.lockRoomResult = altOffer.getResult().copy();
 					debug("offers: matched " + hit.price() + ", unaffordable; emergency buy at slot " + alt);
 					// lowest-priced affordable book (the run only needs the LOCK); name the
 					// ACTUAL price item, which need not be an emerald under custom specs
@@ -3586,7 +3624,8 @@ public final class RerollController {
 		if (resultItem == null) return null;
 		GoodSpec best = null;
 		for (GoodSpec candidate : TradeMasterConfig.INSTANCE.goodsForResult(resultItem)) {
-			if (candidate == null || result.getCount() < candidate.resultCount()) continue;
+			if (candidate == null || !candidate.enabled() || !TradeMatcher.goodMatchable(candidate)) continue;
+			if (result.getCount() < candidate.resultCount()) continue;
 			if (!candidate.matches(result)) continue;
 			if (best == null || candidate.filterSpecificity() > best.filterSpecificity()) best = candidate;
 		}
@@ -3825,6 +3864,7 @@ public final class RerollController {
 		stop(null, null);
 		dev.trademaster.anticheat.SafeTeleport.abandon();
 		dev.trademaster.exec.AutoEat.reset();
+		dev.trademaster.exec.AutoEat.clearPendingUndo();
 	}
 
 	/** Repeating notices (per villager / per retry) go to the ACTION BAR instead of

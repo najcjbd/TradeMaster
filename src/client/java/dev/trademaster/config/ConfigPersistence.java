@@ -41,7 +41,7 @@ public final class ConfigPersistence {
 			"mechanism", "naming", "positions", "grindstone", "villagers", "offers",
 			"antiCheat", "enchantments", "hotkeys",
 			// sub-keys an early flat layout stored at the root
-			"specs", "customNames", "nameHistory", "airItems");
+			"specs", "customNames", "aliasChoices", "nameHistory", "airItems");
 
 	private ConfigPersistence() {}
 
@@ -1135,9 +1135,11 @@ public final class ConfigPersistence {
 
 		JsonArray oldGoods = getArray(offers, "goods");
 		JsonArray goods = new JsonArray();
+		java.util.Set<JsonObject> claimedLegacy = java.util.Collections.newSetFromMap(
+				new java.util.IdentityHashMap<>());
 		for (GoodSpec good : c.goods) {
 			GoodSpec g = good.normalized();
-			JsonObject o = goodEntryObject(oldGoods, g.id(), g.result());
+			JsonObject o = goodEntryObject(oldGoods, g.id(), g.result(), claimedLegacy);
 			o.addProperty("id", g.id().toString());
 			o.addProperty("result", g.result().toString());
 			o.addProperty("resultCount", g.resultCount());
@@ -1295,7 +1297,7 @@ public final class ConfigPersistence {
 	 * their result item, so that is the key a hand-written extra key hangs off. Matched
 	 * by parsed id, for the same namespaceless reason as {@link #entryObject}. */
 	private static JsonObject goodEntryObject(@Nullable JsonArray goods, Identifier key,
-			Identifier result) {
+			Identifier result, java.util.Set<JsonObject> claimedLegacy) {
 		if (goods != null) {
 			JsonObject legacy = null;
 			for (JsonElement e : goods) {
@@ -1307,12 +1309,18 @@ public final class ConfigPersistence {
 					if (parsed != null && parsed.equals(key)) return o;
 				}
 				JsonElement r = o.get("result");
-				if (legacy == null && r != null && r.isJsonPrimitive()) {
+				if (legacy == null && !claimedLegacy.contains(o)
+						&& r != null && r.isJsonPrimitive()) {
 					Identifier parsed = TradeMasterConfig.parseId(r.getAsString());
 					if (parsed != null && parsed.equals(result) && idElement == null) legacy = o;
 				}
 			}
-			if (legacy != null) return legacy;
+			if (legacy != null) {
+				// id-less legacy entries are 1:1 with model goods; reusing one object for
+				// two same-result variants corrupted both entries on write
+				claimedLegacy.add(legacy);
+				return legacy;
+			}
 		}
 		return new JsonObject();
 	}

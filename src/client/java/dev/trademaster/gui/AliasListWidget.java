@@ -246,6 +246,9 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 		 * name (see conflictKey): the row shows the reason in red and nothing is
 		 * written. Cleared as soon as the text changes again. */
 		private @Nullable String conflictKey = null;
+		/** When a refused clear set conflictKey: keep the explanation through the same
+		 * click's second applyDraft pass, but let a later reconciliation drop it. */
+		private long conflictSetNanos = 0;
 
 		public AliasRow(Identifier id) {
 			this.id = id;
@@ -282,6 +285,7 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 						this.dirty = false;
 						this.pendingClear = false;
 						this.conflictKey = conflict;
+						this.conflictSetNanos = System.nanoTime();
 						return false;
 					}
 					config.save();
@@ -294,9 +298,12 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 				return oldAlias != null;
 			}
 			if (!this.dirty) {
-				// no draft remains: a restored-alias conflict message from a refused
-				// clear must not stay pinned on a row whose stored alias is valid
-				this.conflictKey = null;
+				// no draft remains: drop a restored-alias conflict message after a short
+				// grace, so the click that triggered the clear still sees the reason
+				if (this.conflictKey != null
+						&& System.nanoTime() - this.conflictSetNanos > 1_000_000_000L) {
+					this.conflictKey = null;
+				}
 				return false;
 			}
 			String value = this.field.getValue().trim();

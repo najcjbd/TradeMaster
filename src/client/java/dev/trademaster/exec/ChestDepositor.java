@@ -183,16 +183,14 @@ public class ChestDepositor implements BookDisposal {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null || mc.level == null || mc.gameMode == null) {
-			// restore only needs player.connection: do it even when level/gameMode
-			// are already gone (disconnect window), or the hand stays on the
-			// depositor's temporary empty slot
-			if (player != null) restoreHotbarSelection(player);
+			// abortCleanly() (called by the controller's stop) restores the
+			// selection after undoOffhandStage; restoring it here would clear
+			// originalSlot too early and leave the hand on the staged slot.
 			return StepResult.failed(Component.literal("TradeMaster: player/level unavailable"));
 		}
 		this.ticks++;
 		refreshAllowance(player);
 		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 20 * 120) {
-			restoreHotbarSelection(player);
 			return StepResult.failed(Component.translatable("trademaster.error.deposit-timeout"));
 		}
 
