@@ -24,7 +24,8 @@
 			"dev.trademaster.core.DetectionEventModeClientGameTest",
 			"dev.trademaster.core.LecternRestockClientGameTest",
 			"dev.trademaster.core.AutoEatClientGameTest",
-			"dev.trademaster.core.SafeTeleportEntityClientGameTest"
+			"dev.trademaster.core.SafeTeleportEntityClientGameTest",
+			"dev.trademaster.anticheat.SafeTeleportRemotePushBackClientGameTest"
 		]
 	},
 	"depends": {

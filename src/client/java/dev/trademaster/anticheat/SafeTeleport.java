@@ -39,7 +39,9 @@ import java.util.Set;
  * server is authoritative over its entities, so the client cannot repair a push there:
  * remote play therefore prefers entity-clear stand positions and paths for every safe
  * teleport (not only TP-to-item), avoiding villager/minecart displacement in the first
- * place. The block-only route remains the fallback when no entity-clear route exists.
+ * place. The block-only route remains the fallback when no entity-clear route exists;
+ * any entity it does touch is then pushed back through small, closed-loop player steps
+ * (server-authoritative collision) before the teleport hands control back.
  */
 public final class SafeTeleport {
 
@@ -56,14 +58,59 @@ public final class SafeTeleport {
 	/** How many client ticks to wait for the integrated-server entity restore task. */
 	private static final int SERVER_RESTORE_WAIT_TICKS = 20;
 
+	// Remote-server push-back (a remote server is authoritative; the client cannot set
+	// its entities back, so the only legal way to undo an unavoidable push is moving the
+	// player into the displaced entity from the opposite side and letting server physics
+	// push it back). Everything is conservative and closed-loop on synced positions.
+	private static final int PUSH_INITIAL_MIN_TICKS = 8;
+	private static final int PUSH_INITIAL_MAX_TICKS = 40;
+	private static final int PUSH_STABLE_TICKS = 4;
+	private static final double PUSH_STABLE_EPS_SQR = 1.6E-5;
+	private static final double PUSH_TOLERANCE = 0.08;
+	private static final double PUSH_STOP_MARGIN = 0.32;
+	private static final double PUSH_BEHIND_OFFSET = 0.22;
+	private static final double PUSH_STAGE_DISTANCE = 0.9;
+	private static final double PUSH_RETREAT_DISTANCE = 1.1;
+	private static final double PUSH_STEP = 0.2;
+	private static final int PUSH_MAX_ROUNDS = 4;
+	private static final int PUSH_ROUND_TICKS = 80;
+	private static final int PUSH_RETREAT_TICKS = 12;
+	private static final int PUSH_SYNC_MAX_TICKS = 30;
+	private static final int PUSH_APPROACH_TICKS = 200;
+	private static final int PUSH_TOTAL_TICKS = 600;
+
+	/** Test hooks: treat the integrated server like a remote server, and/or force the
+	 * block-only fallback path so the remote push-back branch is exercised. */
+	static boolean forceRemoteForTest = false;
+	static boolean forceFallbackForTest = false;
+
+	private enum PushPhase { NONE, INITIAL_WAIT, NEXT_TARGET, APPROACH, PUSH, RETREAT, SYNC, DONE }
+
 	private static @Nullable SafeTeleport active = null;
 
 	private final LocalPlayer player;
 	private final MovementGuard guard;
-	private final List<Vec3> path;
+	private List<Vec3> path;
+	private final Vec3 destination;
+	private final boolean remoteServer;
 	private final @Nullable Runnable after;
 	private final boolean prevNoGravity;
 	private final List<EntitySnapshot> entitySnapshots;
+	private PushPhase pushPhase = PushPhase.NONE;
+	private int pushTargetIndex = 0;
+	private int pushRound = 0;
+	private int pushPhaseTicks = 0;
+	private int pushTotalTicks = 0;
+	private int pushStableTicks = 0;
+	private int pushRoundTicks = 0;
+	private List<Vec3> pushLastPositions = new ArrayList<>();
+	private @Nullable List<Vec3> pushPath = null;
+	private int pushPathIndex = 1;
+	private double pushFloorY = 0.0;
+	private double pushDirX = 0.0;
+	private double pushDirZ = 0.0;
+	private @Nullable Vec3 pushRetreatPoint = null;
+	private @Nullable Vec3 pushLastEntityPos = null;
 	private volatile boolean serverRestoreDone = true;
 	private boolean restoreStarted = false;
 	private int settleWaitTicks = 0;
@@ -75,13 +122,19 @@ public final class SafeTeleport {
 	private record EntitySnapshot(int id, Vec3 position, Vec3 velocity) {}
 
 	private SafeTeleport(LocalPlayer player, MovementGuard guard, List<Vec3> path,
-			@Nullable Runnable after, List<EntitySnapshot> entitySnapshots) {
+			@Nullable Runnable after, List<EntitySnapshot> entitySnapshots, boolean remoteServer) {
 		this.player = player;
 		this.guard = guard;
 		this.path = path;
+		this.destination = path.get(path.size() - 1);
+		this.remoteServer = remoteServer;
 		this.after = after;
 		this.prevNoGravity = player.isNoGravity();
 		this.entitySnapshots = entitySnapshots;
+	}
+
+	private static boolean isRemoteServer(Minecraft mc) {
+		return forceRemoteForTest || mc.getSingleplayerServer() == null;
 	}
 
 	public static boolean isActive() {
@@ -106,7 +159,7 @@ public final class SafeTeleport {
 			return false;
 		}
 		Vec3 from = player.position();
-		if (avoidEntities || mc.getSingleplayerServer() == null) {
+		if (!forceFallbackForTest && (avoidEntities || isRemoteServer(mc))) {
 			Vec3 safeTo = standPos(mc, player, target, true);
 			if (safeTo != null) {
 				if (from.distanceTo(safeTo) < 0.01) {
@@ -140,7 +193,7 @@ public final class SafeTeleport {
 	private static boolean begin(Minecraft mc, LocalPlayer player, MovementGuard guard,
 			List<Vec3> path, @Nullable Runnable after, String label) {
 		List<EntitySnapshot> snapshots = snapshotEntities(mc, player, path);
-		active = new SafeTeleport(player, guard, path, after, snapshots);
+		active = new SafeTeleport(player, guard, path, after, snapshots, isRemoteServer(mc));
 		guard.permitTp(player.position());
 		player.setNoGravity(true);
 		dev.trademaster.core.RerollController.debug(
@@ -164,7 +217,7 @@ public final class SafeTeleport {
 			return false;
 		}
 		Vec3 from = player.position();
-		if (avoidEntities || mc.getSingleplayerServer() == null) {
+		if (!forceFallbackForTest && (avoidEntities || isRemoteServer(mc))) {
 			Vec3 safeTo = standPos(mc, player, target, true);
 			if (safeTo != null) {
 				if (from.distanceTo(safeTo) < 0.01) {
@@ -206,7 +259,7 @@ public final class SafeTeleport {
 		path.add(from);
 		path.add(to);
 		List<EntitySnapshot> snapshots = snapshotEntities(mc, player, path);
-		active = new SafeTeleport(player, guard, path, after, snapshots);
+		active = new SafeTeleport(player, guard, path, after, snapshots, isRemoteServer(mc));
 		guard.permitTp(from);
 		dev.trademaster.core.RerollController.debug("raw-tp: " + from + " -> " + to);
 		return true;
@@ -236,6 +289,13 @@ public final class SafeTeleport {
 		SafeTeleport teleport = active;
 		if (teleport == null) return true;
 		if (teleport.settling) {
+			// On a remote server the client cannot set an entity back itself: if the
+			// unavoidable fallback path touched something, push it back through normal
+			// server-authoritative collision before finishing the teleport.
+			if (teleport.remoteServer && !teleport.entitySnapshots.isEmpty()
+					&& teleport.pushPhase != PushPhase.DONE) {
+				if (!teleport.tickRemotePushBack(Minecraft.getInstance())) return false;
+			}
 			// The vanilla client sent the final position during this tick. Restore touched
 			// entities on the client immediately, schedule the integrated-server restore on
 			// its own thread, and keep the teleport settling until that task has run so the
@@ -274,6 +334,372 @@ public final class SafeTeleport {
 			teleport.settling = true;
 		}
 		return false;
+	}
+
+	private boolean tickRemotePushBack(Minecraft mc) {
+		LocalPlayer p = this.player;
+		if (p == null || mc == null || mc.level == null) {
+			this.pushPhase = PushPhase.DONE;
+			this.entitySnapshots.clear();
+			return true;
+		}
+		this.guard.permitTp(p.position());
+		if (this.pushPhase == PushPhase.NONE) {
+			this.pushPhase = PushPhase.INITIAL_WAIT;
+			this.pushPhaseTicks = 0;
+			this.pushTotalTicks = 0;
+			this.pushTargetIndex = 0;
+			this.pushStableTicks = 0;
+			this.pushLastPositions.clear();
+			for (EntitySnapshot snapshot : this.entitySnapshots) {
+				Entity entity = mc.level.getEntity(snapshot.id());
+				this.pushLastPositions.add(entity != null ? entity.position() : snapshot.position());
+			}
+			return false;
+		}
+		this.pushPhaseTicks++;
+		this.pushTotalTicks++;
+		if (this.pushTotalTicks > PUSH_TOTAL_TICKS) {
+			dev.trademaster.core.RerollController.debug("safe-tp: push-back budget exhausted");
+			return finishPushBack(mc, p);
+		}
+		switch (this.pushPhase) {
+			case INITIAL_WAIT -> {
+				boolean stable = true;
+				for (int i = 0; i < this.entitySnapshots.size(); i++) {
+					EntitySnapshot snapshot = this.entitySnapshots.get(i);
+					Entity entity = mc.level.getEntity(snapshot.id());
+					Vec3 now = entity != null ? entity.position() : snapshot.position();
+					if (now.distanceToSqr(this.pushLastPositions.get(i)) > PUSH_STABLE_EPS_SQR) {
+						stable = false;
+					}
+					this.pushLastPositions.set(i, now);
+				}
+				if (stable) this.pushStableTicks++;
+				else this.pushStableTicks = 0;
+				if ((this.pushPhaseTicks >= PUSH_INITIAL_MIN_TICKS
+						&& this.pushStableTicks >= PUSH_STABLE_TICKS)
+						|| this.pushPhaseTicks >= PUSH_INITIAL_MAX_TICKS) {
+					this.pushPhase = PushPhase.NEXT_TARGET;
+					this.pushPhaseTicks = 0;
+					this.pushTargetIndex = 0;
+				}
+				return false;
+			}
+			case NEXT_TARGET -> {
+				return nextPushTarget(mc, p);
+			}
+			case APPROACH -> {
+				return tickPushApproach(mc, p);
+			}
+			case PUSH -> {
+				return tickPushForward(mc, p);
+			}
+			case RETREAT -> {
+				return tickPushRetreat(mc, p);
+			}
+			case SYNC -> {
+				return tickPushSync(mc, p);
+			}
+			case DONE -> {
+				return true;
+			}
+			case NONE -> {
+				return false;
+			}
+		}
+		return false;
+	}
+
+	private boolean nextPushTarget(Minecraft mc, LocalPlayer p) {
+		if (this.pushTargetIndex >= this.entitySnapshots.size()) {
+			return finishPushBack(mc, p);
+		}
+		EntitySnapshot snapshot = this.entitySnapshots.get(this.pushTargetIndex);
+		Entity entity = mc.level.getEntity(snapshot.id());
+		if (entity == null || !entity.isAlive()) {
+			this.pushTargetIndex++;
+			return false;
+		}
+		Vec3 cur = entity.position();
+		double dx = snapshot.position().x - cur.x;
+		double dz = snapshot.position().z - cur.z;
+		double dist = Math.sqrt(dx * dx + dz * dz);
+		if (dist <= PUSH_TOLERANCE || Math.abs(snapshot.position().y - cur.y) > 1.5) {
+			this.pushTargetIndex++;
+			return false;
+		}
+		this.pushRound = 0;
+		this.pushPath = null;
+		this.pushPhaseTicks = 0;
+		return startPushApproach(mc, p, snapshot, entity);
+	}
+
+	private boolean startPushApproach(Minecraft mc, LocalPlayer p, EntitySnapshot snapshot, Entity entity) {
+		Vec3 cur = entity.position();
+		double dx = snapshot.position().x - cur.x;
+		double dz = snapshot.position().z - cur.z;
+		double dist = Math.sqrt(dx * dx + dz * dz);
+		if (dist < 1.0E-4) {
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			return false;
+		}
+		double ux = dx / dist;
+		double uz = dz / dist;
+		// The player must get behind the entity without crossing it; a staging point
+		// just over one block back (or slightly off-axis if that spot is blocked) is
+		// enough, and the approach path itself avoids all pushable entities.
+		Vec3 stage = null;
+		for (double back : new double[]{PUSH_STAGE_DISTANCE, 1.15, 1.35}) {
+			for (double side : new double[]{0.0, 0.4, -0.4}) {
+				Vec3 cand = new Vec3(cur.x - ux * back - uz * side, cur.y,
+						cur.z - uz * back + ux * side);
+				if (canStand(mc, p, cand, true)) {
+					stage = cand;
+					break;
+				}
+			}
+			if (stage != null) break;
+		}
+		if (stage == null) {
+			dev.trademaster.core.RerollController.debug("safe-tp: no push-back staging spot for entity " + snapshot.id());
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			return false;
+		}
+		this.pushFloorY = stage.y;
+		if (p.position().distanceToSqr(stage) < 0.0025) {
+			return beginPushRound(mc, p, snapshot, entity);
+		}
+		List<Vec3> approach = planPath(mc, p, p.position(), stage, true);
+		if (approach == null) {
+			dev.trademaster.core.RerollController.debug("safe-tp: no push-back approach path for entity " + snapshot.id());
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			return false;
+		}
+		this.pushPath = approach;
+		this.pushPathIndex = 1;
+		this.pushPhase = PushPhase.APPROACH;
+		this.pushPhaseTicks = 0;
+		return false;
+	}
+
+	private boolean tickPushApproach(Minecraft mc, LocalPlayer p) {
+		if (this.pushPath == null || this.pushPathIndex >= this.pushPath.size()
+				|| this.pushPhaseTicks > PUSH_APPROACH_TICKS) {
+			if (this.pushPath != null && this.pushPathIndex >= this.pushPath.size()) {
+				this.pushPath = null;
+				Entity snapshotEntity = mc.level.getEntity(
+						this.entitySnapshots.get(this.pushTargetIndex).id());
+				if (snapshotEntity == null || !snapshotEntity.isAlive()) {
+					this.pushTargetIndex++;
+					this.pushPhase = PushPhase.NEXT_TARGET;
+					this.pushPhaseTicks = 0;
+					return false;
+				}
+				return beginPushRound(mc, p, this.entitySnapshots.get(this.pushTargetIndex), snapshotEntity);
+			}
+			dev.trademaster.core.RerollController.debug("safe-tp: push-back approach timed out");
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		Vec3 next = this.pushPath.get(this.pushPathIndex++);
+		applyPushStep(p, next);
+		return false;
+	}
+
+	private boolean beginPushRound(Minecraft mc, LocalPlayer p, EntitySnapshot snapshot, Entity entity) {
+		Vec3 cur = entity.position();
+		double dx = snapshot.position().x - cur.x;
+		double dz = snapshot.position().z - cur.z;
+		double dist = Math.sqrt(dx * dx + dz * dz);
+		if (dist < 0.01) {
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		this.pushDirX = dx / dist;
+		this.pushDirZ = dz / dist;
+		// Make sure the player really is behind the entity; otherwise a blind push
+		// would move it the wrong way.
+		double ox = p.getX() - cur.x;
+		double oz = p.getZ() - cur.z;
+		if (ox * this.pushDirX + oz * this.pushDirZ > -0.3
+				&& p.position().distanceToSqr(cur) < 4.0) {
+			dev.trademaster.core.RerollController.debug("safe-tp: not behind entity for push-back");
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		this.pushRound++;
+		this.pushRoundTicks = 0;
+		this.pushPhase = PushPhase.PUSH;
+		this.pushPhaseTicks = 0;
+		return false;
+	}
+
+	private boolean tickPushForward(Minecraft mc, LocalPlayer p) {
+		EntitySnapshot snapshot = this.entitySnapshots.get(this.pushTargetIndex);
+		Entity entity = mc.level.getEntity(snapshot.id());
+		if (entity == null || !entity.isAlive()) {
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		Vec3 cur = entity.position();
+		double dx = snapshot.position().x - cur.x;
+		double dz = snapshot.position().z - cur.z;
+		double dist = Math.sqrt(dx * dx + dz * dz);
+		boolean stop = dist <= PUSH_TOLERANCE || dist <= PUSH_STOP_MARGIN
+				|| this.pushRoundTicks >= PUSH_ROUND_TICKS;
+		if (!stop && dist > 1.0E-4) {
+			double ux = dx / dist;
+			double uz = dz / dist;
+			if (ux * this.pushDirX + uz * this.pushDirZ < 0.4) stop = true; // overshot
+			else {
+				Vec3 wanted = new Vec3(cur.x - ux * PUSH_BEHIND_OFFSET, this.pushFloorY,
+						cur.z - uz * PUSH_BEHIND_OFFSET);
+				Vec3 next = stepHorizontal(p.position(), wanted, PUSH_STEP, this.pushFloorY);
+				if (next.distanceToSqr(p.position()) > 1.0E-8) {
+					applyPushStep(p, next);
+				}
+				this.pushRoundTicks++;
+				return false;
+			}
+		}
+		this.pushRetreatPoint = null;
+		this.pushPhase = PushPhase.RETREAT;
+		this.pushPhaseTicks = 0;
+		return false;
+	}
+
+	private boolean tickPushRetreat(Minecraft mc, LocalPlayer p) {
+		EntitySnapshot snapshot = this.entitySnapshots.get(this.pushTargetIndex);
+		Entity entity = mc.level.getEntity(snapshot.id());
+		if (entity == null || !entity.isAlive()) {
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		if (this.pushRetreatPoint == null) {
+			Vec3 cur = entity.position();
+			double ax = p.getX() - cur.x;
+			double az = p.getZ() - cur.z;
+			double len = Math.sqrt(ax * ax + az * az);
+			if (len < 0.01) {
+				ax = -this.pushDirX;
+				az = -this.pushDirZ;
+				len = 1.0;
+			}
+			ax /= len;
+			az /= len;
+			this.pushRetreatPoint = new Vec3(cur.x + ax * PUSH_RETREAT_DISTANCE,
+					this.pushFloorY, cur.z + az * PUSH_RETREAT_DISTANCE);
+		}
+		Vec3 wanted = this.pushRetreatPoint;
+		Vec3 next = stepHorizontal(p.position(), wanted, PUSH_STEP, this.pushFloorY);
+		if (p.position().distanceToSqr(wanted) < 0.0025
+				|| this.pushPhaseTicks >= PUSH_RETREAT_TICKS
+				|| p.position().distanceToSqr(next) < 1.0E-8) {
+			this.pushLastEntityPos = null;
+			this.pushStableTicks = 0;
+			this.pushPhase = PushPhase.SYNC;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		if (canPass(mc, p, next, false, false)) {
+			applyPushStep(p, next);
+		} else {
+			this.pushLastEntityPos = null;
+			this.pushStableTicks = 0;
+			this.pushPhase = PushPhase.SYNC;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		return false;
+	}
+
+	private boolean tickPushSync(Minecraft mc, LocalPlayer p) {
+		EntitySnapshot snapshot = this.entitySnapshots.get(this.pushTargetIndex);
+		Entity entity = mc.level.getEntity(snapshot.id());
+		if (entity == null || !entity.isAlive()) {
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		Vec3 cur = entity.position();
+		if (this.pushLastEntityPos == null || cur.distanceToSqr(this.pushLastEntityPos) > PUSH_STABLE_EPS_SQR) {
+			this.pushLastEntityPos = cur;
+			this.pushStableTicks = 0;
+		} else {
+			this.pushStableTicks++;
+			this.pushLastEntityPos = cur;
+		}
+		boolean settled = this.pushPhaseTicks >= 8 && this.pushStableTicks >= PUSH_STABLE_TICKS
+				|| this.pushPhaseTicks >= PUSH_SYNC_MAX_TICKS;
+		if (!settled) return false;
+		double dx = snapshot.position().x - cur.x;
+		double dz = snapshot.position().z - cur.z;
+		double dist = Math.sqrt(dx * dx + dz * dz);
+		dev.trademaster.core.RerollController.debug("safe-tp: push-back entity " + snapshot.id()
+				+ " round=" + this.pushRound + " dist=" + String.format("%.2f", dist));
+		if (dist <= PUSH_TOLERANCE || this.pushRound >= PUSH_MAX_ROUNDS) {
+			this.pushTargetIndex++;
+			this.pushPhase = PushPhase.NEXT_TARGET;
+			this.pushPhaseTicks = 0;
+			return false;
+		}
+		this.pushPath = null;
+		this.pushPhase = PushPhase.APPROACH;
+		this.pushPhaseTicks = 0;
+		return startPushApproach(mc, p, snapshot, entity);
+	}
+
+	private boolean finishPushBack(Minecraft mc, LocalPlayer p) {
+		this.pushPhase = PushPhase.DONE;
+		this.pushPath = null;
+		this.pushLastPositions.clear();
+		Vec3 from = p.position();
+		this.entitySnapshots.clear();
+		if (from.distanceTo(this.destination) >= 0.01) {
+			List<Vec3> returnPath = planPath(mc, p, from, this.destination, true);
+			if (returnPath == null) returnPath = planPath(mc, p, from, this.destination, false);
+			if (returnPath != null) {
+				this.path = returnPath;
+				this.index = 1;
+				this.settling = false;
+				this.guard.permitTp(from);
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static Vec3 stepHorizontal(Vec3 from, Vec3 to, double maxStep, double y) {
+		double dx = to.x - from.x;
+		double dz = to.z - from.z;
+		double d = Math.sqrt(dx * dx + dz * dz);
+		if (d <= maxStep || d < 1.0E-6) {
+			return new Vec3(to.x, y, to.z);
+		}
+		return new Vec3(from.x + dx * maxStep / d, y, from.z + dz * maxStep / d);
+	}
+
+	private void applyPushStep(LocalPlayer p, Vec3 pos) {
+		p.setPos(pos.x, pos.y, pos.z);
+		p.setDeltaMovement(Vec3.ZERO);
+		p.fallDistance = 0.0f;
+		p.setOnGround(false);
+		this.guard.permitTp(pos);
 	}
 
 	/** Drops an in-flight safe teleport without moving further (stop/abort). */
