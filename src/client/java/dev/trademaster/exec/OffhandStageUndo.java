@@ -52,6 +52,32 @@ public final class OffhandStageUndo {
 		PENDING.add(new Pending(player.getUUID(), slot, book.copy(), displaced.copy(), allowPlainBook));
 	}
 
+	/** Moves a plain grindstone result book out of the staged hotbar slot when the
+	 * offhand still holds the displaced item, so restoring that item cannot push the
+	 * result into the offhand. No-op (false) when no other free inventory slot exists. */
+	static boolean relocatePlainResult(LocalPlayer player, int stagedHotbarSlot) {
+		if (player == null || player.containerMenu != player.inventoryMenu) return false;
+		int target = -1;
+		for (int i = 0; i < 36; i++) {
+			if (i != stagedHotbarSlot && player.getInventory().getItem(i).isEmpty()) {
+				target = i;
+				break;
+			}
+		}
+		if (target < 0) return false;
+		// SWAP-click semantics: the hotbar index is the button; for an empty hotbar
+		// target click the staged hotbar slot, for an empty main slot click that slot
+		int clickedSlot = target < 9 ? 36 + stagedHotbarSlot : target;
+		int button = target < 9 ? target : stagedHotbarSlot;
+		it.unimi.dsi.fastutil.ints.Int2ObjectMap<net.minecraft.network.HashedStack> changed =
+				new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>();
+		player.connection.send(new net.minecraft.network.protocol.game.ServerboundContainerClickPacket(
+				player.containerMenu.containerId, player.containerMenu.getStateId(),
+				(short) clickedSlot, (byte) button, net.minecraft.world.inventory.ContainerInput.SWAP,
+				changed, net.minecraft.network.HashedStack.EMPTY));
+		return true;
+	}
+
 	/** Drives deferred undos; called every client tick (also while the pipeline is idle). */
 	public static void tick(Minecraft mc) {
 		if (PENDING.isEmpty()) return;
@@ -89,6 +115,9 @@ public final class OffhandStageUndo {
 			} else if (!ItemStack.isSameItemSameComponents(off, p.displaced)
 					|| off.getCount() != p.displaced.getCount()) {
 				continue;
+			}
+			if (plainResult && !p.displaced.isEmpty()) {
+				relocatePlainResult(player, p.slot);
 			}
 			int previousSelection = player.getInventory().getSelectedSlot();
 			if (previousSelection != p.slot) Interactions.selectHotbarSlot(player, p.slot);

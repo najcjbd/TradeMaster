@@ -61,6 +61,22 @@ public final class McNbt {
 		return tag instanceof CompoundTag compound ? compound : new CompoundTag();
 	}
 
+	/** Whether a carried stack satisfies a trade cost stack the way vanilla's ItemCost
+	 * predicate does: same item and every required component present with the same value
+	 * (extra components on the carried stack are allowed). */
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	public static boolean matchesCost(ItemStack stack, ItemStack cost) {
+		if (stack == null || stack.isEmpty() || cost == null || cost.isEmpty()) return false;
+		if (stack.getItem() != cost.getItem()) return false;
+		for (Map.Entry<net.minecraft.core.component.DataComponentType<?>, java.util.Optional<?>> entry
+				: cost.getComponentsPatch().entrySet()) {
+			Object actual = stack.getComponents().get(
+					(net.minecraft.core.component.DataComponentType) entry.getKey());
+			if (!entry.getValue().equals(java.util.Optional.ofNullable(actual))) return false;
+		}
+		return true;
+	}
+
 	public static boolean contains(ItemStack stack, CompoundTag filter) {
 		if (filter == null || filter.isEmpty()) return true;
 		CompoundTag data = itemData(stack);

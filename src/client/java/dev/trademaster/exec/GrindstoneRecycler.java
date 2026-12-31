@@ -955,8 +955,12 @@ public class GrindstoneRecycler implements BookDisposal {
 				this.offhandStageLanded = false;
 				return true;
 			}
-		} else if (!ItemStack.isSameItemSameComponents(off, displaced) || off.getCount() != displaced.getCount()) {
+		} else if (!ItemStack.isSameItemSameComponents(off, displaced)
+				|| off.getCount() != displaced.getCount()) {
 			return false;
+		}
+		if (plainResult && !displaced.isEmpty()) {
+			OffhandStageUndo.relocatePlainResult(player, slot);
 		}
 		this.stagedHotbarSlot = -1;
 		this.stagedDisplaced = ItemStack.EMPTY;

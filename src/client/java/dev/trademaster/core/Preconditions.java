@@ -1,5 +1,6 @@
 package dev.trademaster.core;
 
+import dev.trademaster.compat.McNbt;
 import dev.trademaster.config.EnchantmentTarget;
 import dev.trademaster.config.GoodSpec;
 import dev.trademaster.config.TradeMasterConfig;
@@ -33,9 +34,11 @@ public final class Preconditions {
 
 	/** @return failure reason, or null when all preconditions are met. */
 	public static @Nullable Component check() {
-		// the position the RUN is judged against, not the live edit: see
-		// RerollController.runningLecternPos
-		return check(RerollController.runningLecternPos());
+		// the positions the RUN is judged against, not the live edits: see
+		// RerollController.runningLecternPos / runningSummonButtonPos / runningSendAwayButtonPos
+		return check(RerollController.runningLecternPos(),
+				RerollController.runningSummonButtonPos(),
+				RerollController.runningSendAwayButtonPos());
 	}
 
 	/**
@@ -47,6 +50,12 @@ public final class Preconditions {
 	 * @param lectern the run's lectern position, or null when it was never set
 	 */
 	public static @Nullable Component check(@Nullable BlockPos lectern) {
+		return check(lectern, TradeMasterConfig.INSTANCE.summonButtonPos,
+				TradeMasterConfig.INSTANCE.sendAwayButtonPos);
+	}
+
+	public static @Nullable Component check(@Nullable BlockPos lectern,
+			@Nullable BlockPos summonButton, @Nullable BlockPos sendAwayButton) {
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		Minecraft client = Minecraft.getInstance();
 		LocalPlayer player = client.player;
@@ -56,8 +65,8 @@ public final class Preconditions {
 		if (player.isPassenger()) return Component.translatable("trademaster.message.player_riding");
 
 		if (lectern == null) return missing("trademaster.settings.lecternPos");
-		if (config.summonButtonPos == null) return missing("trademaster.settings.summonButtonPos");
-		if (config.sendAwayButtonPos == null) return missing("trademaster.settings.sendAwayButtonPos");
+		if (summonButton == null) return missing("trademaster.settings.summonButtonPos");
+		if (sendAwayButton == null) return missing("trademaster.settings.sendAwayButtonPos");
 
 		// the SAME live set the matcher can actually match: a row buildNeeds leaves out
 		// (air result, vanilla minimum above its max, no longer tradeable) must not
@@ -286,8 +295,8 @@ public final class Preconditions {
 			pending.add(cost);
 		}
 		if (pending.isEmpty()) return null;
-		// a stack matches a slot only when the components match too (a renamed or
-		// enchanted book is not the plain book a trade asks for)
+		// match the way vanilla's ItemCost predicate does: the cost's required data must
+		// match, while extra components/tags (say a renamed book) are still accepted
 		int[] need = new int[pending.size()];
 		for (int slot = 0; slot < pending.size(); slot++) need[slot] = pending.get(slot).getCount();
 		// a stack may satisfy only as much as it holds: without tracking what is left,
@@ -303,7 +312,7 @@ public final class Preconditions {
 			if (stack.isEmpty()) continue;
 			for (int slot = 0; slot < pending.size(); slot++) {
 				if (need[slot] <= 0 || remaining[i] <= 0) continue;
-				if (ItemStack.isSameItemSameComponents(stack, pending.get(slot))) {
+				if (McNbt.matchesCost(stack, pending.get(slot))) {
 					int take = Math.min(need[slot], remaining[i]);
 					need[slot] -= take;
 					remaining[i] -= take;

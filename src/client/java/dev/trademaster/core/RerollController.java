@@ -1435,6 +1435,10 @@ public final class RerollController {
 				postDispatchRefresh = false;
 				awaitingRigClear = true;
 				restSummonPending = true;
+				if (s.matcher.isEmpty()) {
+					stopAllDone();
+					return;
+				}
 				enter(Phase.AWAIT_VILLAGER);
 			} else {
 				enter(Phase.WAIT_PROFESSION);
@@ -1867,8 +1871,14 @@ public final class RerollController {
 						// here. Without the rebuild the target stays matchable (with
 						// reserveCheaperTraders it even keeps a price-1 slot) and it is re-bought.
 						boolean unproven = lockExecutor.uncertain() || lockExecutor.drifted();
-						if (unproven) voucherUnprovenPurchase(s);
-						if (unproven) refreshNeeds(client, s);
+						if (unproven) {
+							voucherUnprovenPurchase(s);
+							refreshNeeds(client, s);
+							if (s.matcher.isEmpty()) {
+								stopAllDone();
+								return;
+							}
+						}
 						awaitNextVillager(client, s);
 					}
 					case RUNNING -> {}
@@ -1974,7 +1984,8 @@ public final class RerollController {
 				// nothing on the list can be paid for at all: name what the matched offer
 				// asks for when we can point at it, otherwise stay generic
 				Component reason = Component.translatable("trademaster.message.material_short");
-				if (s.matchedTrade != null && s.matchedTrade.offerIndex() < offers.size()) {
+				if (s.matchedTrade != null && s.matchedTrade.offerIndex() >= 0
+						&& s.matchedTrade.offerIndex() < offers.size()) {
 					Component lack = Preconditions.shortfall(player,
 							OfferCosts.chargedSlots(offers.get(s.matchedTrade.offerIndex())));
 					if (lack != null) reason = lack;
@@ -1983,6 +1994,11 @@ public final class RerollController {
 				return;
 			}
 			MerchantOffer offer = offers.get(slot);
+			if (dev.trademaster.compat.PreviewCompat.isPreview(offer, slot, menu.containerId, menu.getTraderLevel())) {
+				debug("lock: slot previews a still-locked trade, rerolling");
+				previewReroll(client, s);
+				return;
+			}
 			if (!Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(offer))) {
 				// the matched offer became unaffordable (emeralds spent manually):
 				// the villager is still unlocked, so treat it like a drift — give the
@@ -2581,6 +2597,10 @@ public final class RerollController {
 			namingExecutor = null;
 			guardian = null;
 			if (restSummonPending) {
+				if (s.matcher.isEmpty()) {
+					stopAllDone();
+					return;
+				}
 				// villager-gone cleanup: release the old claim before resting, or the
 				// next villager cannot take the lectern. The post-dispatch path then
 				// waits for the rig to clear and resumes the staging wait.
@@ -3437,8 +3457,11 @@ public final class RerollController {
 				offers.get(i), i, menu.containerId, menu.getTraderLevel());
 		boolean matchedIsPreview = hit != null && hit.offerIndex() >= 0 && hit.offerIndex() < offers.size()
 				&& skipPreview.test(hit.offerIndex());
-		boolean matchedPayable = hit != null && !matchedIsPreview && player != null
-				&& hit.offerIndex() < offers.size()
+		// a preview can never be purchased: choose the matched slot so the caller
+		// routes it through previewReroll before any emergency alternative is bought
+		if (matchedIsPreview) return hit.offerIndex();
+		boolean matchedPayable = hit != null && player != null
+				&& hit.offerIndex() >= 0 && hit.offerIndex() < offers.size()
 				&& Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(offers.get(hit.offerIndex())));
 		if (!matchedPayable && player != null) {
 			// the matched book is unaffordable (emeralds spent, or a combo priced
@@ -3448,7 +3471,7 @@ public final class RerollController {
 			int alt = cheapestAffordableBookSlot(offers, player, skipPreview);
 			if (alt >= 0) return alt;
 		}
-		if (hit != null && hit.offerIndex() < offers.size()
+		if (hit != null && hit.offerIndex() >= 0 && hit.offerIndex() < offers.size()
 				&& hit.purchase().resultMatches(offers.get(hit.offerIndex()).getResult())
 				&& offers.get(hit.offerIndex()).getResult().getCount()
 						>= hit.purchase().result().getCount()) {
@@ -3583,6 +3606,18 @@ public final class RerollController {
 	public static @Nullable BlockPos runningLecternPos() {
 		RunSession s = session;
 		return s == null ? TradeMasterConfig.INSTANCE.lecternPos : s.lecternPos;
+	}
+
+	/** The summon-button position the RUN started with, or the configured one when idle. */
+	public static @Nullable BlockPos runningSummonButtonPos() {
+		RunSession s = session;
+		return s == null ? TradeMasterConfig.INSTANCE.summonButtonPos : s.summonButtonPos;
+	}
+
+	/** The send-away-button position the RUN started with, or the configured one when idle. */
+	public static @Nullable BlockPos runningSendAwayButtonPos() {
+		RunSession s = session;
+		return s == null ? TradeMasterConfig.INSTANCE.sendAwayButtonPos : s.sendAwayButtonPos;
 	}
 
 	private static void stop(@Nullable Component message, @Nullable ChatFormatting color) {

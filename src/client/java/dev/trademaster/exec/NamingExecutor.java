@@ -294,14 +294,14 @@ public class NamingExecutor {
 	}
 
 	private Result tickFindAnvil(Minecraft mc, LocalPlayer player) {
-		this.anvilPos = findAnvil(mc, player.blockPosition(), player.getEyePosition());
+		this.anvilPos = findAnvil(mc, player, player.blockPosition(), player.getEyePosition());
 		if (this.anvilPos == null) return failed("anvil-missing");
 		this.look.reset();
 		next(Stage.OPEN_ANVIL);
 		return Result.RUNNING;
 	}
 
-	private static @Nullable BlockPos findAnvil(Minecraft mc, BlockPos center, Vec3 eye) {
+	private static @Nullable BlockPos findAnvil(Minecraft mc, LocalPlayer player, BlockPos center, Vec3 eye) {
 		BlockPos best = null;
 		double bestDistance = Double.MAX_VALUE;
 		// ±5 vertically: an anvil up to ~3 blocks ABOVE the eye is still openable
@@ -309,12 +309,11 @@ public class NamingExecutor {
 		for (BlockPos pos : BlockPos.betweenClosed(center.offset(-5, -5, -5), center.offset(5, 5, 5))) {
 			if (!(mc.level.getBlockState(pos).getBlock() instanceof AnvilBlock)) continue;
 			Vec3 anvilCenter = Vec3.atCenterOf(pos);
-			// the server's reach check runs eye→hit point (4.5 in survival),
-			// and the open click hits exactly the block center: eye→center
-			// must satisfy the 4.5 reach itself, no margin. A wrong pick here
-			// is silent — every open attempt gets rejected until the stage
-			// times out
-			if (eye.distanceToSqr(anvilCenter) > 4.5 * 4.5) continue;
+			// the server validates the clicked BLOCK with its interaction range plus
+			// the +1.0 use-item margin (eye→block AABB, not eye→center), so mirror
+			// that exact predicate instead of requiring eye→center within 4.5
+			boolean inReach = player.isWithinBlockInteractionRange(pos, 1.0);
+			if (!inReach) continue;
 			double eyeDistance = eye.distanceToSqr(anvilCenter);
 			if (eyeDistance < bestDistance) {
 				bestDistance = eyeDistance;

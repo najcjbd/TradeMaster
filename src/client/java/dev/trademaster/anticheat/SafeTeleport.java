@@ -315,7 +315,7 @@ public final class SafeTeleport {
 			// unavoidable fallback path touched something, push it back through normal
 			// server-authoritative collision before finishing the teleport.
 			if (teleport.remoteServer && !teleport.entitySnapshots.isEmpty()
-					&& teleport.pushReturnCycles <= PUSH_MAX_RETURN_CYCLES) {
+					&& teleport.pushReturnCycles < PUSH_MAX_RETURN_CYCLES) {
 				if (teleport.pushPhase == PushPhase.DONE) teleport.pushPhase = PushPhase.NONE;
 				if (!teleport.tickRemotePushBack(Minecraft.getInstance())) return false;
 			}
@@ -777,6 +777,14 @@ public final class SafeTeleport {
 				this.guard.permitTp(from);
 				return false;
 			}
+			// no walkable return path: move the client with the server instead of
+			// sending a raw destination packet while the client stays at `from`,
+			// which desynced them and could trigger a movement-check snap-back
+			p.setPos(this.destination.x, this.destination.y, this.destination.z);
+			p.setDeltaMovement(Vec3.ZERO);
+			p.fallDistance = 0.0f;
+			p.setOnGround(false);
+			this.guard.permitTp(this.destination);
 		}
 		// already at destination (or no return path): reset the server's fall distance
 		// before handing control back, otherwise a descent during push-back can hurt
@@ -1112,7 +1120,9 @@ public final class SafeTeleport {
 	 * lava/fire/powder snow/cobweb/berry bush/wither rose would damage or trap the body. */
 	private static boolean hazardAt(Minecraft mc, AABB box) {
 		int minX = (int) Math.floor(box.minX);
-		int minY = (int) Math.floor(box.minY);
+		// include the supporting block cell: a full-block hazard floor (magma,
+		// campfire) sits just below the feet and is not inside the player box
+		int minY = (int) Math.floor(box.minY - FLOOR_SUPPORT_DEPTH);
 		int minZ = (int) Math.floor(box.minZ);
 		int maxX = (int) Math.floor(box.maxX - 1.0E-7);
 		int maxY = (int) Math.floor(box.maxY - 1.0E-7);
@@ -1125,7 +1135,11 @@ public final class SafeTeleport {
 					|| state.is(net.minecraft.world.level.block.Blocks.POWDER_SNOW)
 					|| state.is(net.minecraft.world.level.block.Blocks.COBWEB)
 					|| state.is(net.minecraft.world.level.block.Blocks.SWEET_BERRY_BUSH)
-					|| state.is(net.minecraft.world.level.block.Blocks.WITHER_ROSE)) {
+					|| state.is(net.minecraft.world.level.block.Blocks.WITHER_ROSE)
+					|| state.is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK)
+					|| state.is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
+					|| state.is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)
+					|| state.is(net.minecraft.world.level.block.Blocks.CACTUS)) {
 				return true;
 			}
 		}

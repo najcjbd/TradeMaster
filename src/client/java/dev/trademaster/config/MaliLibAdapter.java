@@ -87,6 +87,8 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	private String snapshotRegionOrigin = "", snapshotRegionDelta = "";
 	private String snapshotGrindstonePos = "", snapshotCurseDropDir = "", snapshotCustomCurses = "";
 	private int snapshotSphereRadius = 8;
+	/** World/dimension scope the widget snapshots above belong to. */
+	private String snapshotScope = "";
 
 	private MaliLibAdapter() {}
 
@@ -381,6 +383,13 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		this.snapshotGrindstonePos = this.optGrindstonePos.getStringValue();
 		this.snapshotCurseDropDir = this.optCurseDropDir.getStringValue();
 		this.snapshotCustomCurses = this.optCustomCurses.getStringValue();
+		this.snapshotScope = scopeKeyOf(c);
+	}
+
+	private static String scopeKeyOf(TradeMasterConfig c) {
+		return c.hasActiveWorldScope()
+				? c.activeWorldKey() + "|" + c.activeDimension()
+				: "<unbound>";
 	}
 
 	private void applyToModel() {
@@ -461,6 +470,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		c.autoEatThreshold = this.optAutoEatThreshold.getIntegerValue();
 		c.placeDelay = this.optPlaceDelay.getIntegerValue();
 		c.interactDelay = this.optInteractDelay.getIntegerValue();
+		boolean scopeChanged = !this.snapshotScope.equals(scopeKeyOf(c));
 		boolean positionsEdited = !this.snapshotLecternPos.equals(this.optLecternPos.getStringValue())
 				|| !this.snapshotSummonPos.equals(this.optSummonButtonPos.getStringValue())
 				|| !this.snapshotSendAwayPos.equals(this.optSendAwayButtonPos.getStringValue())
@@ -469,7 +479,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 				|| !this.snapshotRegionDelta.equals(this.optRegionDelta.getStringValue())
 				|| !this.snapshotGrindstonePos.equals(this.optGrindstonePos.getStringValue())
 				|| this.snapshotSphereRadius != this.optSphereRadius.getIntegerValue();
-		if (c.hasActiveWorldScope()) {
+		if (c.hasActiveWorldScope() && !scopeChanged) {
 			applyPosIfEdited(this.optLecternPos, this.snapshotLecternPos, c.lecternPos, v -> c.lecternPos = v, true, true);
 			applyPosIfEdited(this.optSummonButtonPos, this.snapshotSummonPos, c.summonButtonPos, v -> c.summonButtonPos = v, true, true);
 			applyPosIfEdited(this.optSendAwayButtonPos, this.snapshotSendAwayPos, c.sendAwayButtonPos, v -> c.sendAwayButtonPos = v, true, true);
