@@ -326,18 +326,24 @@ public final class Preconditions {
 		if (result == null || result.isEmpty()) return true;
 		List<ItemStack> inv = copyMainInventory(player);
 		ItemStack[] payments = fillPaymentSlots(inv, costs);
-		// taking the result consumes each payment slot's required amount
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
+		// Vanilla MerchantResultSlot.take tries (slot0,slot1) first and falls back to
+		// the swapped pair, and updateSellItem re-checks the recipe the same way.
+		boolean swapped = false;
+		if (!paymentsSatisfy(config, costs, payments, false)) {
+			if (!paymentsSatisfy(config, costs, payments, true)) return false;
+			swapped = true;
+		}
+		// taking the result consumes each cost from its assigned payment slot
 		for (int slot = 0; slot < costs.size() && slot < payments.length; slot++) {
 			OfferCosts.CostSlot cost = costs.get(slot);
-			if (cost == null || cost.stack() == null || cost.stack().isEmpty()) continue;
-			Identifier id = BuiltInRegistries.ITEM.getKey(cost.stack().getItem());
-			if (config.isAirItem(id)) continue;
-			ItemStack payment = payments[slot];
+			if (costAbsent(config, cost)) continue;
+			int payIndex = swapped && slot < 2 && costs.size() >= 2 ? 1 - slot : slot;
+			ItemStack payment = payments[payIndex];
 			int need = cost.stack().getCount();
 			if (payment.isEmpty() || payment.getCount() < need) return false;
 			payment.shrink(need);
-			if (payment.isEmpty()) payments[slot] = ItemStack.EMPTY;
+			if (payment.isEmpty()) payments[payIndex] = ItemStack.EMPTY;
 		}
 		// close-time order: carried result first, then leftovers returned from the
 		// payment slots; any drop means the full inventory is not actually safe. The
@@ -358,6 +364,37 @@ public final class Preconditions {
 		List<ItemStack> inv = new ArrayList<>(36);
 		for (int i = 0; i < 36; i++) inv.add(player.getInventory().getItem(i).copy());
 		return inv;
+	}
+
+	/** Empty/air cost slots are not charged. */
+	private static boolean costAbsent(TradeMasterConfig config, OfferCosts.@Nullable CostSlot cost) {
+		if (cost == null || cost.stack() == null || cost.stack().isEmpty()) return true;
+		Identifier id = BuiltInRegistries.ITEM.getKey(cost.stack().getItem());
+		return id == null || config.isAirItem(id);
+	}
+
+	private static boolean paymentSatisfies(TradeMasterConfig config,
+			OfferCosts.@Nullable CostSlot cost, ItemStack payment) {
+		if (costAbsent(config, cost)) return true;
+		int need = cost.stack().getCount();
+		return !payment.isEmpty() && payment.getCount() >= need && cost.accepts(payment);
+	}
+
+	/** Whether the filled payment slots satisfy the costs, in normal order or with the
+	 * two vanilla payment slots swapped (MerchantOffer.satisfiedBy / take behavior). */
+	private static boolean paymentsSatisfy(TradeMasterConfig config, List<OfferCosts.CostSlot> costs,
+			ItemStack[] payments, boolean swapped) {
+		int twoSlot = Math.min(2, costs.size());
+		for (int i = 0; i < twoSlot; i++) {
+			int payIndex = swapped && costs.size() >= 2 ? 1 - i : i;
+			if (payIndex >= payments.length
+					|| !paymentSatisfies(config, costs.get(i), payments[payIndex])) return false;
+		}
+		for (int i = 2; i < costs.size(); i++) {
+			if (i >= payments.length
+					|| !paymentSatisfies(config, costs.get(i), payments[i])) return false;
+		}
+		return true;
 	}
 
 	/** Simulates vanilla MerchantMenu.moveFromInventoryToPaymentSlot for each cost slot:
@@ -481,6 +518,8 @@ public final class Preconditions {
 		// variants in one slot, a >max count split across stacks).
 		List<ItemStack> inv = copyMainInventory(player);
 		ItemStack[] payments = fillPaymentSlots(inv, costs);
+		if (paymentsSatisfy(config, costs, payments, false)
+				|| paymentsSatisfy(config, costs, payments, true)) return null;
 		for (int slot = 0; slot < costs.size(); slot++) {
 			OfferCosts.CostSlot cost = costs.get(slot);
 			if (cost == null || cost.stack() == null || cost.stack().isEmpty()) continue;

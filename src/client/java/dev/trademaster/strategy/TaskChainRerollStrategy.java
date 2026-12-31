@@ -164,7 +164,16 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 		@Override
 		public StepResult tick(RunSession session) {
 			if (this.returning) {
+				// SafeTeleport.start() returning true only means the teleport is ACTIVE;
+				// wait for its completion callback (clears tpReturnPos) before advancing
+				if (this.tpReturnPos != null || SafeTeleport.isActive()) {
+					if (++this.returnWaitTicks > 100) {
+						return StepResult.failed(Component.translatable("trademaster.error.reroll-timeout"));
+					}
+					return StepResult.RUNNING;
+				}
 				this.returning = false;
+				this.returnWaitTicks = 0;
 				return StepResult.DONE;
 			}
 			Minecraft mc = Minecraft.getInstance();

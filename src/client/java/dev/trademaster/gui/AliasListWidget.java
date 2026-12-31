@@ -67,20 +67,24 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 	 * never be offered adds no index keys, so enabling it cannot create a collision. */
 	public static @Nullable String enableConflict(GoodSpec spec) {
 		if (spec == null || !TradeMatcher.goodMatchable(spec)) return null;
-		String refusal = AliasRow.conflictKey(spec.id(), spec.displayName(), false, spec.result());
-		if (refusal == null) refusal = AliasRow.conflictKey(spec.id(), spec.path(), true, spec.result());
+		String refusal = AliasRow.conflictKey(spec.id(), spec.displayName(), false, spec.result(),
+				spec.id(), spec.path());
+		if (refusal == null) refusal = AliasRow.conflictKey(spec.id(), spec.path(), true, spec.result(),
+				spec.id(), spec.path());
 		return refusal != null ? refusal : historyConflict(spec.id());
 	}
 
 	/** Whether more than one ENABLED, matchable good has this result path: the index
 	 * cannot attribute a shared path, so it is not a key and must not refuse aliases. */
-	private static boolean sharedGoodPath(String path) {
-		int count = 0;
+	private static boolean sharedGoodPath(String path, @Nullable Identifier extraId,
+			@Nullable String extraPath) {
+		java.util.Set<Identifier> ids = new java.util.HashSet<>();
 		for (GoodSpec good : TradeMasterConfig.INSTANCE.enabledGoods()) {
 			if (!TradeMatcher.goodMatchable(good)) continue;
-			if (good.path().equals(path) && ++count > 1) return true;
+			if (good.path().equals(path)) ids.add(good.id());
 		}
-		return false;
+		if (extraId != null && extraPath != null && extraPath.equals(path)) ids.add(extraId);
+		return ids.size() > 1;
 	}
 
 	/** The candidate's own recorded villager names become index keys once it is enabled. */
@@ -376,6 +380,12 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 
 		static @Nullable String conflictKey(Identifier id, String value, boolean rawValue,
 				@Nullable Identifier sameResult) {
+			return conflictKey(id, value, rawValue, sameResult, null, null);
+		}
+
+		static @Nullable String conflictKey(Identifier id, String value, boolean rawValue,
+				@Nullable Identifier sameResult, @Nullable Identifier extraGoodId,
+				@Nullable String extraGoodPath) {
 			TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 			// aliases/names take the SAME two transformations the index applies:
 			// sanitize ('+' -> '*', digits -> superscripts) AND canonical (collapse
@@ -414,7 +424,7 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 				String otherPath = good.path();
 				if (sameResult != null && good.result().equals(sameResult)) {
 					otherPath = null;
-				} else if (sharedGoodPath(good.path())) {
+				} else if (sharedGoodPath(good.path(), extraGoodId, extraGoodPath)) {
 					otherPath = null;
 				}
 				String refusal = collision(probe, good.id(), good.displayName(), otherPath);
