@@ -111,6 +111,9 @@ public class NamingExecutor {
 		List<TradeMatcher.MatchedBook> namedBooks = new ArrayList<>(trade.books());
 		namedBooks.sort(Comparator.comparingInt(TradeMatcher.MatchedBook::offerIndex));
 		for (TradeMatcher.MatchedBook book : namedBooks) {
+			// an unconfigured emergency book has no qualifying part to name: emitting
+			// only its price would produce a detached token that corrupts the parser
+			if (book.parts().isEmpty()) continue;
 			if (!composed.isEmpty()) composed.append(' ');
 			boolean firstPart = true;
 			for (TradeMatcher.MatchPart part : book.parts()) {

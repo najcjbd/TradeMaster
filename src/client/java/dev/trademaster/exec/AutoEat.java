@@ -183,7 +183,9 @@ public final class AutoEat {
 	public static boolean tickActive(Minecraft mc) {
 		if (pendingUndo != null) {
 			tickPendingUndo(mc);
-			if (pendingUndo != null) return true;
+			// a dead player cannot drive the controller's own death stop through here:
+			// let it run, while keeping the pending record for respawn
+			if (pendingUndo != null && (mc.player == null || !mc.player.isDeadOrDying())) return true;
 		}
 		if (stage == Stage.IDLE) return false;
 		LocalPlayer player = mc.player;

@@ -204,7 +204,7 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 	// label and the detail come out in the game language.
 	private static <T extends IConfigBase> T labeled(T option, String key) {
 		((fi.dy.masa.malilib.config.options.ConfigBase<?>) option).setTranslatedName(I18n.get(key));
-		option.setComment(key + ".comment");
+		option.setComment(I18n.get(key + ".comment"));
 		return option;
 	}
 

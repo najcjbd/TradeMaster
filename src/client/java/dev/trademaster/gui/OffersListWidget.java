@@ -544,7 +544,8 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 				this.errorKey = "trademaster.offer.invalid_item";
 				return;
 			}
-			if ((itemA != null && !knownItem(itemA)) || (itemB != null && !knownItem(itemB))) {
+			if ((itemA != null && !knownItem(itemA) && !config.isAirItem(itemA))
+					|| (itemB != null && !knownItem(itemB) && !config.isAirItem(itemB))) {
 				this.errorKey = "trademaster.offer.unknown_item";
 				return;
 			}
@@ -678,7 +679,8 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 				this.errorKey = "trademaster.offer.invalid_item";
 				return;
 			}
-			if ((itemA != null && !knownItem(itemA)) || (itemB != null && !knownItem(itemB))) {
+			if ((itemA != null && !knownItem(itemA) && !config.isAirItem(itemA))
+					|| (itemB != null && !knownItem(itemB) && !config.isAirItem(itemB))) {
 				this.errorKey = "trademaster.offer.unknown_item";
 				return;
 			}
