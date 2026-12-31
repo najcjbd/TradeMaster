@@ -471,13 +471,25 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 			TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 			if (this.pendingClear) {
 				this.dirty = false;
+				String oldAlias = config.customEnchantNames.get(this.id);
+				if (oldAlias != null) {
+					// validate the fallback name the cleared row will expose before removing
+					// the alias: removing it can collide with another row's name and drop both
+					config.customEnchantNames.remove(this.id);
+					String conflict = fallbackConflict(this.id);
+					if (conflict != null) {
+						config.customEnchantNames.put(this.id, oldAlias);
+						this.conflictKey = conflict;
+						return false;
+					}
+					config.save();
+				}
+				this.conflictKey = null;
 				// setValue fires the responder, which would set pendingClear again:
 				// clear the flag AFTER the text so the row does not stay "pending"
 				McEditBox.setValue(this.field, "");
 				this.pendingClear = false;
-				boolean removed = config.customEnchantNames.remove(this.id) != null;
-				if (removed) config.save();
-				return removed;
+				return oldAlias != null;
 			}
 			if (!this.dirty) return false;
 			String value = this.field.getValue().trim();
@@ -507,6 +519,27 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 			if (!this.field.getValue().equals(value)) McEditBox.setValue(this.field, value);
 			this.dirty = false;
 			return changed;
+		}
+
+		/** Refusal for the names a row falls back to once its alias is cleared (only when
+		 * that row is live in the deduction index). The alias must already be removed from
+		 * the config so displayName() returns the real fallback. */
+		private static @Nullable String fallbackConflict(ResourceLocation id) {
+			TradeMasterConfig config = TradeMasterConfig.INSTANCE;
+			EnchantmentTarget target = config.enchantments.get(id);
+			if (target != null && target.enabled() && TradeMatcher.targetMatchable(target)) {
+				String refusal = conflictKey(id, EnchantmentNamer.displayName(id,
+						"enchantment." + id.getNamespace() + "." + id.getPath()), false);
+				if (refusal == null) refusal = conflictKey(id, id.getPath(), true);
+				if (refusal != null) return refusal;
+			}
+			GoodSpec good = config.goodFor(id);
+			if (good != null && good.enabled() && TradeMatcher.goodMatchable(good)) {
+				String refusal = conflictKey(id, good.displayName(), false, good.result());
+				if (refusal == null) refusal = conflictKey(id, good.path(), true, good.result());
+				if (refusal != null) return refusal;
+			}
+			return null;
 		}
 
 		/** @return a lang key explaining why {@code value} is refused, or null when it

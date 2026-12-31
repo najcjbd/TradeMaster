@@ -1022,8 +1022,10 @@ public final class ConfigPersistence {
 		c.interactDelay = Math.min(Math.max(c.interactDelay, 0), 20);
 		// an out-of-range drop direction is a typo: drop it (unset) instead of
 		// wrapping, or cursed books would fly somewhere the user never aimed
-		if (c.curseDropYaw != null && (c.curseDropYaw < -180f || c.curseDropYaw > 180f)) c.curseDropYaw = null;
-		if (c.curseDropPitch != null && (c.curseDropPitch < -90f || c.curseDropPitch > 90f)) c.curseDropPitch = null;
+		if (c.curseDropYaw != null && (!Float.isFinite(c.curseDropYaw)
+				|| c.curseDropYaw < -180f || c.curseDropYaw > 180f)) c.curseDropYaw = null;
+		if (c.curseDropPitch != null && (!Float.isFinite(c.curseDropPitch)
+				|| c.curseDropPitch < -90f || c.curseDropPitch > 90f)) c.curseDropPitch = null;
 		// the delta is a size bounded ±64 in both GUIs
 		if (c.villagerRegionDelta != null
 				&& (Math.abs(c.villagerRegionDelta.getX()) > 64
@@ -1134,10 +1136,15 @@ public final class ConfigPersistence {
 			else o.remove("nbt");
 			if (!g.filterNbtExclude().isBlank()) o.addProperty("excludeNbt", g.filterNbtExclude());
 			else o.remove("excludeNbt");
+			// the combined flag covers a bad include OR exclude field; only the field
+			// whose raw JSON was not preserved (or the ambiguous no-raw case) gets the
+			// marker, so a bad include never pollutes a valid/empty exclude list
+			boolean includeInvalid = g.filterInvalid() && g.rawExcludeEnchants() == null;
+			boolean excludeInvalid = g.filterInvalid() && g.rawIncludeEnchants() == null;
 			writeEnchantArray(o, "enchantments", g.filterEnchantments(),
-					g.rawIncludeEnchants(), g.filterInvalid(), false);
+					g.rawIncludeEnchants(), includeInvalid, false);
 			writeEnchantArray(o, "excludeEnchantments", g.excludedEnchantments(),
-					g.rawExcludeEnchants(), g.filterInvalid(), true);
+					g.rawExcludeEnchants(), excludeInvalid, true);
 			goods.add(o);
 		}
 		offers.add("goods", goods);
@@ -1498,7 +1505,10 @@ public final class ConfigPersistence {
 	private static @Nullable Float readFloat(@Nullable JsonElement e) {
 		if (e == null || !e.isJsonPrimitive()) return null;
 		try {
-			return e.getAsFloat();
+			float value = e.getAsFloat();
+			// Gson parses "NaN"/"Infinity" strings; GSON.toJson later rejects those
+			// values, so a hand-edited file must never load one into the model
+			return Float.isFinite(value) ? value : null;
 		} catch (RuntimeException ex) {
 			return null;
 		}

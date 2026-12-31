@@ -796,4 +796,55 @@ class ConfigRoundTripTest {
 		// and a note nested inside a real spec entry survives too
 		assertEquals("and me", specs.getAsJsonObject("minecraft:mending").get("note").getAsString());
 	}
+
+	@Test
+	void invalidIncludeFilterDoesNotPolluteExcludeWithMarker() {
+		JsonObject root = parse("""
+				{"offers":{"goods":[{"result":"minecraft:diamond_sword",
+				  "enchantments":"minecraft:mending"}]}}
+				""");
+		ConfigTest.read(c(), root);
+		assertTrue(c().goods.get(0).filterInvalid());
+		ConfigTest.writeInto(c(), root);
+		JsonObject written = root.getAsJsonObject("offers")
+				.getAsJsonArray("goods").get(0).getAsJsonObject();
+		assertTrue(written.has("enchantments"));
+		assertFalse(written.has("excludeEnchantments"));
+		c().goods.clear();
+		ConfigTest.read(c(), root);
+		assertTrue(c().goods.get(0).filterInvalid());
+		assertTrue(c().goods.get(0).excludedEnchantments().isEmpty());
+		assertNull(c().goods.get(0).rawExcludeEnchants());
+	}
+
+	@Test
+	void invalidExcludeFilterDoesNotMarkInclude() {
+		JsonObject root = parse("""
+				{"offers":{"goods":[{"result":"minecraft:diamond_sword",
+				  "excludeEnchantments":"minecraft:mending"}]}}
+				""");
+		ConfigTest.read(c(), root);
+		assertTrue(c().goods.get(0).filterInvalid());
+		ConfigTest.writeInto(c(), root);
+		JsonObject written = root.getAsJsonObject("offers")
+				.getAsJsonArray("goods").get(0).getAsJsonObject();
+		assertFalse(written.has("enchantments"));
+		assertTrue(written.has("excludeEnchantments"));
+		c().goods.clear();
+		ConfigTest.read(c(), root);
+		assertTrue(c().goods.get(0).filterInvalid());
+		assertTrue(c().goods.get(0).filterEnchantments().isEmpty());
+		assertNull(c().goods.get(0).rawIncludeEnchants());
+	}
+
+	@Test
+	void nonFiniteDirectionFloatsAreDroppedOnLoad() {
+		c().curseDropYaw = 12.0f;
+		c().curseDropPitch = 34.0f;
+		ConfigTest.read(c(), parse("{\"grindstone\":{\"curseDropYaw\":\"NaN\",\"curseDropPitch\":\"Infinity\"}}"));
+		assertNull(c().curseDropYaw);
+		assertNull(c().curseDropPitch);
+		// must serialize cleanly (a surviving NaN would make Gson throw)
+		ConfigTest.write(c());
+	}
 }

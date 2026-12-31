@@ -74,6 +74,43 @@ public final class McNbt {
 		//?}
 	}
 
+	/** Whether a carried stack satisfies a trade cost stack the way vanilla's ItemCost
+	 * predicate does: same item and every required component/tag present with the same
+	 * value (extra data on the carried stack is allowed). */
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	public static boolean matchesCost(ItemStack stack, ItemStack cost) {
+		if (stack == null || stack.isEmpty() || cost == null || cost.isEmpty()) return false;
+		if (stack.getItem() != cost.getItem()) return false;
+		//? if >=26.3 {
+		/*net.minecraft.core.component.DataComponentPatch.SplitResult split =
+				cost.getComponentsPatch().split();
+		for (net.minecraft.core.component.TypedDataComponent<?> expected : split.added()) {
+			Object actual = stack.getComponents().get(
+					(net.minecraft.core.component.DataComponentType) expected.type());
+			if (!java.util.Objects.equals(actual, expected.value())) return false;
+		}
+		for (net.minecraft.core.component.DataComponentType<?> removed : split.removed()) {
+			if (stack.getComponents().get((net.minecraft.core.component.DataComponentType) removed) != null) {
+				return false;
+			}
+		}
+		return true;*/
+		//?} elif >=1.20.5 {
+		for (Map.Entry<net.minecraft.core.component.DataComponentType<?>, java.util.Optional<?>> entry
+				: cost.getComponentsPatch().entrySet()) {
+			Object actual = stack.getComponents().get(
+					(net.minecraft.core.component.DataComponentType) entry.getKey());
+			if (!entry.getValue().equals(java.util.Optional.ofNullable(actual))) return false;
+		}
+		return true;
+		//?} else {
+		/*net.minecraft.nbt.CompoundTag required = cost.getTag();
+		if (required == null || required.isEmpty()) return true;
+		net.minecraft.nbt.CompoundTag actual = stack.getTag();
+		return actual != null && contains(actual, required);*/
+		//?}
+	}
+
 	/** Subset match of a parsed filter against the live item's data. The native form is
 	 * checked first; a legacy-style filter is also matched against a synthesized
 	 * legacy view on 1.20.5+, and a component-style filter against a component view on

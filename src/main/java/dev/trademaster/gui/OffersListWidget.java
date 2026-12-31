@@ -229,11 +229,11 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		this.addEntry(new SectionHeaderRow("trademaster.offers.goods_header"));
 		for (GoodSpec good : TradeMasterConfig.INSTANCE.goods) {
 			this.addEntry(new GoodRow(good, this.rebuild));
-			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.RESULT, this.rebuild));
-			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.NAME, this.rebuild));
-			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.ENCHANTMENTS, this.rebuild));
-			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.NBT, this.rebuild));
-			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.NBT_EXCLUDE, this.rebuild));
+			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.RESULT, this::refreshGoodRows));
+			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.NAME, this::refreshGoodRows));
+			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.ENCHANTMENTS, this::refreshGoodRows));
+			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.NBT, this::refreshGoodRows));
+			this.addEntry(new GoodFilterRow(good.id(), GoodFilterRow.Kind.NBT_EXCLUDE, this::refreshGoodRows));
 		}
 		this.addEntry(new AddGoodRow(this.rebuild));
 	}
@@ -405,6 +405,18 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 	private static void message(net.minecraft.network.chat.Component component) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player != null) dev.trademaster.compat.McPlayer.sendSystemMessage(mc.player, component);
+	}
+
+	/** Refreshes labels/error markers in place after an in-row filter commit: a full
+	 * rebuild recreates every widget and drops the field the click just focused. */
+	private void refreshGoodRows() {
+		for (Row row : this.children()) {
+			if (row instanceof GoodRow goodRow) {
+				goodRow.invalidateLabel();
+			} else if (row instanceof GoodFilterRow filterRow) {
+				filterRow.refreshEnchantError();
+			}
+		}
 	}
 
 	private List<EditBox> allFields() {
@@ -953,6 +965,12 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			this.countField = field("count", b == null ? "-1" : String.valueOf(b.count()));
 		}
 
+		/** Drops the cached fitted label after a result/name filter edit. */
+		void invalidateLabel() {
+			this.nameCache = null;
+			this.nameCacheWidth = -1;
+		}
+
 		@Override
 		public EditBox[] fields() {
 			return new EditBox[]{this.resultCountField, this.priceField,
@@ -1167,7 +1185,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 
 		private final ResourceLocation id;
 		private final Kind kind;
-		private final @Nullable Runnable rebuild;
+		private final @Nullable Runnable refreshRows;
 		private final EditBox field;
 		private @Nullable String errorKey = null;
 		/** Last value the config accepted: flushEdits commits every row on a tab
@@ -1176,10 +1194,10 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 		private String committed;
 		private boolean dirty = false;
 
-		public GoodFilterRow(ResourceLocation id, Kind kind, @Nullable Runnable rebuild) {
+		public GoodFilterRow(ResourceLocation id, Kind kind, @Nullable Runnable refreshRows) {
 			this.id = id;
 			this.kind = kind;
-			this.rebuild = rebuild;
+			this.refreshRows = refreshRows;
 			GoodSpec good = TradeMasterConfig.INSTANCE.goodFor(id);
 			this.committed = good == null ? "" : currentValue(good, kind);
 			// set the CAP before the value: EditBox.setValue truncates to the CURRENT
@@ -1207,6 +1225,22 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			}
 			if (good != null && kind == Kind.NBT_EXCLUDE && !McNbt.valid(good.filterNbtExclude())) {
 				this.errorKey = "trademaster.offer.invalid_nbt";
+			}
+		}
+
+		/** Re-evaluates the enchant filter error marker after another row's NBT repair. */
+		void refreshEnchantError() {
+			if (this.kind != Kind.ENCHANTMENTS) return;
+			GoodSpec good = TradeMasterConfig.INSTANCE.goodFor(this.id);
+			if (good == null) return;
+			if (!good.filterValid() && McNbt.valid(good.filterNbt())
+					&& McNbt.valid(good.filterNbtExclude())) {
+				this.errorKey = "trademaster.offer.invalid_enchant";
+			} else if (!dev.trademaster.matching.TradeMatcher.unknownGoodEnchantIds(good).isEmpty()) {
+				this.errorKey = "trademaster.offer.invalid_enchant_unknown";
+			} else if ("trademaster.offer.invalid_enchant".equals(this.errorKey)
+					|| "trademaster.offer.invalid_enchant_unknown".equals(this.errorKey)) {
+				this.errorKey = null;
 			}
 		}
 
@@ -1324,17 +1358,9 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			config.save();
 			this.committed = this.field.getValue().trim();
 			this.dirty = false;
-			// repairing the NBT can leave the ENCHANT row as the only remaining error:
-			// rebuild so it re-evaluates its initial marker instead of the good staying
-			// silently unusable until the screen is reopened
-			if ((this.kind == Kind.NBT || this.kind == Kind.NBT_EXCLUDE)
-					&& updated.filterInvalid() && this.rebuild != null) {
-				this.rebuild.run();
-			}
-			// the good row's label may come from the result/name filter
-			if ((this.kind == Kind.NAME || this.kind == Kind.RESULT) && this.rebuild != null) {
-				this.rebuild.run();
-			}
+			// refresh the good-row label and the ENCHANT error marker in place: a full
+			// rebuild would recreate the list and drop the click's newly focused field
+			if (this.refreshRows != null) this.refreshRows.run();
 		}
 
 		public void drawRow(McGraphics context, int mouseX, int mouseY, boolean hovered, float deltaTicks) {

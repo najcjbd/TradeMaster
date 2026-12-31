@@ -486,6 +486,7 @@ public class ChestDepositor implements BookDisposal {
 					// packet only names the SELECTED slot and DROP_WAIT re-verifies it
 					this.dropSourceSlot = -1;
 					this.dropStagedBook = slot.getItem().copy();
+					this.look.reset();
 					this.state = State.DROP_AIM;
 					this.dropAimTicks = 0;
 					return StepResult.RUNNING;
@@ -522,6 +523,7 @@ public class ChestDepositor implements BookDisposal {
 								&& McItem.sameItemSameComponents(sourceNow, this.dropDisplaced)
 								&& sourceNow.getCount() == this.dropDisplaced.getCount();
 				if (stagedLanded && displacedLanded) {
+					this.look.reset();
 					this.state = State.DROP_AIM;
 					this.dropAimTicks = 0;
 				}

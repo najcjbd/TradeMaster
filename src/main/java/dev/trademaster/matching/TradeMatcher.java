@@ -825,14 +825,14 @@ public class TradeMatcher {
 		}
 	}
 
-	private record NamedPart(String name, int level) {}
-	private record NamedBook(List<NamedPart> parts, int price) {}
+	record NamedPart(String name, int level) {}
+	record NamedBook(List<NamedPart> parts, int price) {}
 
 	/** Books are the segments between price tokens: a maximal run of non-integer
 	 * tokens followed by an integer. Display names can contain spaces, so the
 	 * split must key off the prices, not fixed positions. {@code nameToId} is the
 	 * deduction index, used to disambiguate a name that ends in a roman-looking token. */
-	private static List<NamedBook> parseVillagerBooks(String name, Map<String, ResourceLocation> nameToId) {
+	static List<NamedBook> parseVillagerBooks(String name, Map<String, ResourceLocation> nameToId) {
 		String[] tokens = name.trim().split("\\s+");
 		List<NamedBook> books = new ArrayList<>();
 		int start = 0;
@@ -843,6 +843,12 @@ public class TradeMatcher {
 			} catch (NumberFormatException e) {
 				continue;
 			}
+			// legacy names before nameLevel emitted high levels (>3999) as a bare
+			// decimal token: when it is followed by another integer (the price), keep
+			// it inside the book span as the detached level instead of splitting there
+			if (i > start && i + 1 < tokens.length && isIntegerToken(tokens[i + 1])) {
+				continue;
+			}
 			if (i > start) {
 				List<NamedPart> parts = parseBookSpan(java.util.Arrays.asList(tokens).subList(start, i), nameToId);
 				if (!parts.isEmpty()) books.add(new NamedBook(parts, price));
@@ -850,6 +856,15 @@ public class TradeMatcher {
 			start = i + 1;
 		}
 		return books;
+	}
+
+	private static boolean isIntegerToken(String token) {
+		try {
+			Integer.parseInt(token);
+			return true;
+		} catch (NumberFormatException e) {
+			return false;
+		}
 	}
 
 	private static List<NamedPart> parseBookSpan(List<String> span, Map<String, ResourceLocation> nameToId) {

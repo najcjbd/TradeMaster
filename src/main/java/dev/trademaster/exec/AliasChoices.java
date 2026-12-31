@@ -18,31 +18,32 @@ public final class AliasChoices {
 	public static Map<String, ResourceLocation> canonical(Map<String, ResourceLocation> raw) {
 		Map<String, ResourceLocation> out = new HashMap<>();
 		if (raw == null) return out;
+		Map<String, ResourceLocation> classOwner = new HashMap<>();
 		java.util.Set<String> ambiguous = new java.util.HashSet<>();
 		for (Map.Entry<String, ResourceLocation> entry : raw.entrySet()) {
 			String key = entry.getKey();
 			ResourceLocation id = entry.getValue();
 			if (key == null || key.isBlank() || id == null) continue;
-			put(out, ambiguous, EnchantmentNamer.canonical(key), id);
-			put(out, ambiguous, EnchantmentNamer.canonical(EnchantmentNamer.sanitizeAlias(key)), id);
+			String rawKey = EnchantmentNamer.canonical(key);
+			String aliasKey = EnchantmentNamer.canonical(EnchantmentNamer.sanitizeAlias(key));
+			String rep = EnchantmentNamer.canonical(EnchantmentNamer.sanitizeAlias(rawKey));
+			if (ambiguous.contains(rep)) continue;
+			ResourceLocation existing = classOwner.get(rep);
+			if (existing != null && !existing.equals(id)) {
+				// two hand-written keys normalize to the same name with different owners:
+				// the WHOLE raw/sanitized equivalence class is ambiguous, so remove every
+				// stored spelling (not just the colliding one) and keep it unset
+				ambiguous.add(rep);
+				classOwner.remove(rep);
+				out.entrySet().removeIf(e -> EnchantmentNamer.canonical(
+						EnchantmentNamer.sanitizeAlias(e.getKey())).equals(rep));
+				continue;
+			}
+			classOwner.put(rep, id);
+			out.put(rawKey, id);
+			out.put(aliasKey, id);
 		}
 		return out;
-	}
-
-	private static void put(Map<String, ResourceLocation> out, java.util.Set<String> ambiguous,
-			String key, ResourceLocation id) {
-		if (ambiguous.contains(key)) return;
-		ResourceLocation existing = out.get(key);
-		if (existing != null && !existing.equals(id)) {
-			// two hand-written keys normalize to the same name with different owners:
-			// the choice is ambiguous, so leave it unset (the index then warns) rather
-			// than silently letting the first entry win. Remember it so a later key
-			// with one of the two owners cannot silently re-add it.
-			ambiguous.add(key);
-			out.remove(key);
-			return;
-		}
-		out.put(key, id);
 	}
 
 	/** The chosen owner for a raw display/history name, or null when unset. */

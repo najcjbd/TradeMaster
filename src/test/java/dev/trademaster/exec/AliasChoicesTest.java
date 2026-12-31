@@ -41,4 +41,20 @@ class AliasChoicesTest {
 		assertNull(AliasChoices.resolve(null, Map.of("other", GOOD)));
 		assertNull(AliasChoices.resolve("other", Map.of()));
 	}
+
+	@Test
+	void rawAndSanitizedSpellingCollisionLeavesBothUnresolved() {
+		java.util.Map<String, ResourceLocation> raw = new java.util.LinkedHashMap<>();
+		raw.put("Fire 5", McIds.mc("owner_a"));
+		raw.put("Fire ⁵", McIds.mc("owner_b"));
+		assertNull(AliasChoices.resolve("Fire 5", raw));
+		assertNull(AliasChoices.resolve("Fire ⁵", raw));
+		assertEquals(0, AliasChoices.canonical(raw).size());
+		java.util.Map<String, ResourceLocation> reversed = new java.util.LinkedHashMap<>();
+		reversed.put("Fire ⁵", McIds.mc("owner_b"));
+		reversed.put("Fire 5", McIds.mc("owner_a"));
+		assertNull(AliasChoices.resolve("Fire 5", reversed));
+		assertNull(AliasChoices.resolve("Fire ⁵", reversed));
+		assertEquals(0, AliasChoices.canonical(reversed).size());
+	}
 }
