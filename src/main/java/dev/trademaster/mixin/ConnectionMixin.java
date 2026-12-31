@@ -8,6 +8,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
@@ -19,8 +20,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Packet detection channel (LibrarianTradeFinder style): feeds the offers
- * packet into the {@link DetectionHub} and suppresses the merchant screen
- * while the PACKET channel is authoritative.
+ * packet into the detection hub and suppresses the merchant screen while the
+ * PACKET channel is authoritative.
  */
 @Mixin(Connection.class)
 public class ConnectionMixin {
@@ -47,7 +48,8 @@ public class ConnectionMixin {
 			}
 		} else if (packet instanceof ClientboundMerchantOffersPacket offersPacket) {
 			DetectionHub.onOffersPacket(offersPacket.getOffers(), offersPacket.getContainerId(), offersPacket.getVillagerLevel());
-		} else if (packet instanceof ClientboundLoginPacket) {
+		} else if (packet instanceof ClientboundLoginPacket
+				|| packet instanceof ClientboundRespawnPacket) {
 			// a fresh connection may point at a different server: forget the last
 			// session's VisibleTraders discovery until its payload proves it again
 			VisibleTradersCompat.reset();

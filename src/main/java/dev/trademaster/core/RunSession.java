@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
@@ -19,6 +20,9 @@ public class RunSession {
 	public final BlockPos lecternPos;
 	public final BlockPos summonButtonPos;
 	public final BlockPos sendAwayButtonPos;
+	/** Player position at run start: the rig's arrival ray direction must stay fixed
+	 * even while AWAIT_VILLAGER lets the player walk around. */
+	public final Vec3 arrivalOrigin;
 	public final MovementGuard movementGuard = new MovementGuard();
 	public final TradeMatcher matcher = new TradeMatcher();
 	/** Enchantments locked during this run: the needs rebuild after each dispatch
@@ -46,9 +50,11 @@ public class RunSession {
 	/** Whether an in-flight unproven purchase was already carried into the next run. */
 	public boolean unprovenCarryOverCaptured = false;
 
-	public RunSession(BlockPos lecternPos, BlockPos summonButtonPos, BlockPos sendAwayButtonPos) {
+	public RunSession(BlockPos lecternPos, BlockPos summonButtonPos, BlockPos sendAwayButtonPos,
+			Vec3 arrivalOrigin) {
 		this.lecternPos = lecternPos.immutable();
 		this.summonButtonPos = summonButtonPos.immutable();
 		this.sendAwayButtonPos = sendAwayButtonPos.immutable();
+		this.arrivalOrigin = arrivalOrigin;
 	}
 }

@@ -131,7 +131,7 @@ public class NamingExecutor {
 				if (!firstPart) composed.append('+');
 				composed.append(displayName);
 				if (part.level() > 0) {
-					composed.append(' ').append(EnchantmentNamer.romanNumerals(part.level()));
+					composed.append(' ').append(EnchantmentNamer.nameLevel(part.level()));
 				}
 				firstPart = false;
 			}

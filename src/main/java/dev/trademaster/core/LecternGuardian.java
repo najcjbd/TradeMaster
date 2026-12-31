@@ -9,6 +9,7 @@ import dev.trademaster.anticheat.SmoothRotation;
 import dev.trademaster.config.TradeMasterConfig;
 import dev.trademaster.strategy.LecternRestock;
 import dev.trademaster.strategy.RigTarget;
+import dev.trademaster.strategy.RerollStrategy;
 import dev.trademaster.strategy.RerollStrategy.StepResult;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -110,35 +111,38 @@ public class LecternGuardian {
 			this.aimInitialized = true;
 		}
 		this.ticks++;
-		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 20 * 20) {
-			// a timeout while a pickup return is still pending is a teleport failure, not
-			// the villager blocking the placement spot
-			if (!present && this.mode != Mode.BREAK_ONLY && this.tpReturnPos == null) {
-				this.placementBlocked = true;
-			}
-			return StepResult.failed(McText.translatable("trademaster.error.reroll-timeout"));
-		}
-		// Terminal states for each mode.
+		// Terminal states are checked BEFORE the timeout: a placement/break/return that
+		// completed on the exact timeout tick must succeed, not report reroll-timeout.
+		boolean pendingReturn = false;
 		if (present && this.mode == Mode.ENSURE) return StepResult.DONE;
 		if (present && this.mode == Mode.REFRESH && this.brokenOnce) {
-			return finishWithReturn(mc, session);
+			StepResult done = finishWithReturn(mc, session);
+			if (done.step() != RerollStrategy.Step.RUNNING) return done;
+			pendingReturn = true;
 		}
 		if (!present && this.mode == Mode.BREAK_ONLY) {
 			// only a SERVER-confirmed break may release the claim or start the pickup
 			// timeout: a client-predicted break can still be rolled back, and the drop
 			// entity only spawns after the server processes the break
-			if (!brokenConfirmed) return StepResult.RUNNING;
-			// the lectern just broke: collect its drop first, exactly like REFRESH, or
-			// it stays on the ground and restock eventually burns the inventory stock.
-			// Nothing auto-collects it here (no hopper), so with tpToItem off this waits
-			// out the natural-pickup grace before finishing; with it on the guardian
-			// teleports to the drop and the return teleport is sent below
-			if (tickPickupDrops(mc, session, player, lecternPos)) {
-				return StepResult.RUNNING;
+			if (!brokenConfirmed) {
+				pendingReturn = true;
+			} else if (tickPickupDrops(mc, session, player, lecternPos)) {
+				pendingReturn = true;
+			} else {
+				StepResult done = finishWithReturn(mc, session);
+				if (done.step() != RerollStrategy.Step.RUNNING) return done;
+				pendingReturn = true;
 			}
-			return finishWithReturn(mc, session);
 		}
-
+		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 20 * 20) {
+			// a timeout while a pickup return is pending is a teleport failure, not the
+			// villager blocking the placement spot
+			if (!present && this.mode != Mode.BREAK_ONLY && this.tpReturnPos == null) {
+				this.placementBlocked = true;
+			}
+			return StepResult.failed(McText.translatable("trademaster.error.reroll-timeout"));
+		}
+		if (pendingReturn) return StepResult.RUNNING;
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		// break: aim at the lectern block centre; place: aim at the top face of the support block
 		Vec3 aimAt = present

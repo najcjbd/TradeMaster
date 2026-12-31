@@ -47,7 +47,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	//? if >=26.1 {
 	/*@Override
 	public boolean activateAt(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
-		if (!this.isMouseOver(event.x(), event.y())) return false;
+		if (this.scopeChanged() || !this.isMouseOver(event.x(), event.y())) return false;
 		blurFieldsOutside(event.x(), event.y());
 		this.suppressFocusClear = true;
 		try {
@@ -66,7 +66,7 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	//?} else {
 	@Override
 	public boolean activateAt(double mouseX, double mouseY, int button) {
-		if (!this.isMouseOver(mouseX, mouseY)) return false;
+		if (this.scopeChanged() || !this.isMouseOver(mouseX, mouseY)) return false;
 		blurFieldsOutside(mouseX, mouseY);
 		this.suppressFocusClear = true;
 		try {
@@ -604,6 +604,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		// right-click is not an edit gesture: do not reconcile/blur/commit drafts
 		if (click.button() != McInput.primaryClickButton()) return super.mouseClicked(click, doubled);
+		// a world-scope switch invalidates this list; the screen tick will rebuild it
+		if (scopeChanged()) return false;
 		reconcileRowsNotUnderPointer(click.x(), click.y());
 		boolean handled;
 		this.suppressFocusClear = true;
@@ -619,6 +621,8 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		// right-click is not an edit gesture: do not reconcile/blur/commit drafts
 		if (button != McInput.primaryClickButton()) return super.mouseClicked(mouseX, mouseY, button);
+		// a world-scope switch invalidates this list; the screen tick will rebuild it
+		if (scopeChanged()) return false;
 		// Commit the rows the pointer is NOT on BEFORE super runs: a click on [Remove]
 		// deletes a chest inside super.mouseClicked, which shifts the rows after it —
 		// their originalPos guard would then silently discard an in-flight draft.

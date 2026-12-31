@@ -870,8 +870,9 @@ public class GrindstoneRecycler implements BookDisposal {
 	 * holds the occupant, destination empty). No wait is needed — the item is never
 	 * dropped, so a rejected click simply leaves it in the source slot. */
 	private void tryUnstageOnExit(net.minecraft.client.player.LocalPlayer player) {
-		// a reverse swap already issued by DROP_UNSTAGE must not be sent twice
-		if (this.state == State.DROP_UNSTAGE || this.state == State.DROP_UNSTAGE_WAIT) return;
+		// only a reverse swap already SENT (WAIT state) must not be sent twice; in
+		// DROP_UNSTAGE the click has not gone out yet, so an abort must still send it
+		if (this.state == State.DROP_UNSTAGE_WAIT) return;
 		if (!this.dropStageRaw || this.dropStageSource < 0 || this.dropStageDisplaced.isEmpty()) return;
 		if (player.containerMenu != player.inventoryMenu) return;
 		ItemStack sourceNow = player.containerMenu.slots

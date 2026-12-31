@@ -438,6 +438,13 @@ public class ChestDepositor implements BookDisposal {
 					Interactions.closeMenuSafely(player);
 					return StepResult.RUNNING;
 				}
+				// a fresh stack attempt: dropSent/Displaced/source belong to the PREVIOUS
+				// drop (a stale dropSent would disable pre-drop unstage on abort)
+				this.dropSent = false;
+				this.dropResent = false;
+				this.dropSourceSlot = -1;
+				this.dropStagedBook = ItemStack.EMPTY;
+				this.dropDisplaced = ItemStack.EMPTY;
 				Slot slot = findDroppableSlot(player);
 				if (slot == null) {
 					// nothing left to drop: the offhand is deliberately not a drop
@@ -688,6 +695,9 @@ public class ChestDepositor implements BookDisposal {
 	 * pre-drop staged state while no DROP packet has been sent yet. A swap sent while a
 	 * drop is already in flight could make the server drop the displaced player item. */
 	private void tryUnstageOnExit(LocalPlayer player) {
+		// a reverse swap already sent by DROP_UNSTAGE must not be sent twice while its
+		// server sync is still in flight
+		if (this.state == State.DROP_UNSTAGE_WAIT) return;
 		if (this.dropSlot < 0 || this.dropSourceSlot < 0
 				|| player.containerMenu != player.inventoryMenu
 				|| this.dropSourceSlot >= player.containerMenu.slots.size()

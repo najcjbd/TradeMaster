@@ -841,6 +841,18 @@ public final class ConfigPersistence {
 			if (pending.hasAnyPosition()) c.legacyPendingProfile = pending;
 		}
 
+		// collect the file's enchantment ids BEFORE goods are parsed: offers is read
+		// first, so on a fresh load c.enchantments is still empty here and a good id
+		// colliding with a file enchantment would otherwise survive until inert
+		java.util.Set<ResourceLocation> fileEnchantmentIds = new java.util.HashSet<>();
+		JsonObject rawEnchantmentsForKeys = sectionOrRoot(root, "enchantments");
+		if (rawEnchantmentsForKeys != null) {
+			for (Map.Entry<String, JsonElement> entry : rawEnchantmentsForKeys.entrySet()) {
+				if (SECTION_NAMES.contains(entry.getKey())) continue;
+				ResourceLocation id = TradeMasterConfig.parseId(entry.getKey());
+				if (id != null && looksLikeTargetEntry(entry.getValue())) fileEnchantmentIds.add(id);
+			}
+		}
 		JsonObject offers = sectionOrRoot(root, "offers");
 		if (offers != null) {
 			JsonElement air = offers.get("airItems");
@@ -892,6 +904,8 @@ public final class ConfigPersistence {
 				for (Map.Entry<String, JsonElement> entry : specs.entrySet()) {
 					ResourceLocation id = TradeMasterConfig.parseId(entry.getKey());
 					if (id == null || !entry.getValue().isJsonObject()) continue;
+					// a preserved hand-written note object is not a spec
+					if (!looksLikeSpecEntry(entry.getValue())) continue;
 					c.tradeSpecs.put(id, readOfferSpec(entry.getValue().getAsJsonObject()));
 				}
 			}
@@ -926,7 +940,8 @@ public final class ConfigPersistence {
 						ResourceLocation parsed = TradeMasterConfig.parseId(idElement.getAsString());
 						if (parsed != null) key = parsed;
 					}
-					if (c.goodFor(key) != null || c.enchantments.containsKey(key)) {
+					if (c.goodFor(key) != null || c.enchantments.containsKey(key)
+							|| fileEnchantmentIds.contains(key)) {
 						key = c.nextGoodKey();
 					}
 					List<TradeOfferSpec.TradeCost> costs = readCosts(o.get("costs"));
@@ -965,7 +980,8 @@ public final class ConfigPersistence {
 			c.interactDelay = readInt(antiCheat, "interactDelay", c.interactDelay);
 		}
 
-		JsonObject enchantments = sectionOrRoot(root, "enchantments");
+		JsonObject enchantmentSection = getSection(root, "enchantments");
+		JsonObject enchantments = enchantmentSection != null ? enchantmentSection : root;
 		if (enchantments != null) {
 			// parse first, replace only when the file actually yielded targets: a
 			// wrong-typed or absent section resolves to the flat root and finds nothing,
@@ -987,7 +1003,7 @@ public final class ConfigPersistence {
 						Math.max(1, Math.min(99, readInt(o, "level", 1))),
 						Math.max(1, Math.min(64, readInt(o, "maxPrice", 64)))));
 			}
-			if (!parsed.isEmpty()) {
+			if (enchantmentSection != null || !parsed.isEmpty()) {
 				c.enchantments.clear();
 				c.enchantments.putAll(parsed);
 			}

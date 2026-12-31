@@ -913,6 +913,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 	 * reusing the generated id later cannot inherit stale alias or villager-name state. */
 	private static void removeGood(TradeMasterConfig config, ResourceLocation id) {
 		if (id == null) return;
+		config.noteGoodKey(id);
 		config.goods.removeIf(good -> good != null && id.equals(good.id()));
 		config.customEnchantNames.remove(id);
 		config.aliasChoices.entrySet().removeIf(entry -> id.equals(entry.getValue()));
