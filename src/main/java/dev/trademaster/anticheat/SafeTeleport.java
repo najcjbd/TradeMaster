@@ -80,6 +80,7 @@ public final class SafeTeleport {
 	private static final int PUSH_SYNC_MAX_TICKS = 30;
 	private static final int PUSH_APPROACH_TICKS = 200;
 	private static final int PUSH_TOTAL_TICKS = 1200;
+	private static final int PUSH_MAX_RETURN_CYCLES = 2;
 
 	/** Test hooks: treat the integrated server like a remote server, and/or force the
 	 * block-only fallback path so the remote push-back branch is exercised. */
@@ -102,6 +103,7 @@ public final class SafeTeleport {
 	private int pushTargetIndex = 0;
 	private int pushRound = 0;
 	private int pushBehindMisses = 0;
+	private int pushReturnCycles = 0;
 	private @Nullable Vec3 pushContactPoint = null;
 	private @Nullable Vec3 pushHoldStartPos = null;
 	private int pushHoldTicks = 0;
@@ -299,7 +301,8 @@ public final class SafeTeleport {
 			// unavoidable fallback path touched something, push it back through normal
 			// server-authoritative collision before finishing the teleport.
 			if (teleport.remoteServer && !teleport.entitySnapshots.isEmpty()
-					&& teleport.pushPhase != PushPhase.DONE) {
+					&& teleport.pushReturnCycles <= PUSH_MAX_RETURN_CYCLES) {
+				if (teleport.pushPhase == PushPhase.DONE) teleport.pushPhase = PushPhase.NONE;
 				if (!teleport.tickRemotePushBack(Minecraft.getInstance())) return false;
 			}
 			// The vanilla client sent the final position during this tick. Restore touched
@@ -609,10 +612,10 @@ public final class SafeTeleport {
 		double dz = snapshot.position().z - cur.z;
 		double dist = Math.sqrt(dx * dx + dz * dz);
 		if (dist <= PUSH_TOLERANCE || this.pushRoundTicks >= PUSH_ROUND_TICKS) {
-			return stopPushRound(snapshot, cur, p, dist);
+			return stopPushRound();
 		}
 		Vec3 contact = this.pushContactPoint;
-		if (contact == null) return stopPushRound(snapshot, cur, p, dist);
+		if (contact == null) return stopPushRound();
 		if (p.position().distanceToSqr(contact) > 0.0025) {
 			Vec3 next = stepHorizontal(p.position(), contact, PUSH_STEP, this.pushFloorY);
 			if (next.distanceToSqr(p.position()) > 1.0E-8) applyPushStep(p, next);
@@ -628,10 +631,10 @@ public final class SafeTeleport {
 			this.pushRoundTicks++;
 			return false;
 		}
-		return stopPushRound(snapshot, cur, p, dist);
+		return stopPushRound();
 	}
 
-	private boolean stopPushRound(EntitySnapshot snapshot, Vec3 cur, LocalPlayer p, double dist) {
+	private boolean stopPushRound() {
 		this.pushRetreatPoint = null;
 		this.pushPhase = PushPhase.RETREAT;
 		this.pushPhaseTicks = 0;
@@ -732,6 +735,7 @@ public final class SafeTeleport {
 			List<Vec3> returnPath = planPath(mc, p, from, this.destination, true);
 			if (returnPath == null) returnPath = planPath(mc, p, from, this.destination, false);
 			if (returnPath != null) {
+				this.pushReturnCycles++;
 				this.path = returnPath;
 				this.index = 1;
 				this.settling = false;

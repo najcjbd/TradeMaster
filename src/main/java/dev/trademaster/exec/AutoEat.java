@@ -37,6 +37,8 @@ public final class AutoEat {
 	private static int eatAttempts = 0;
 	private static boolean stoppedUsing = false;
 	private static boolean useKeyHeld = false;
+	private static boolean swapInSent = false;
+	private static boolean swapOutSent = false;
 
 	private AutoEat() {}
 
@@ -62,6 +64,8 @@ public final class AutoEat {
 		foodBefore = -1;
 		eatAttempts = 0;
 		stoppedUsing = false;
+		swapInSent = false;
+		swapOutSent = false;
 	}
 
 	/** Keeps vanilla from releasing the item between ticks while auto-eat holds use. */
@@ -130,6 +134,7 @@ public final class AutoEat {
 		stoppedUsing = false;
 		if (swapped) {
 			originalStack = player.getInventory().getItem(originalSlot).copy();
+			swapInSent = false;
 			stage = Stage.SWAP_IN;
 			return true;
 		}
@@ -168,7 +173,8 @@ public final class AutoEat {
 			ticks = 0;
 			return;
 		}
-		if (ticks == 1) {
+		if (ticks == 1 && !swapInSent) {
+			swapInSent = true;
 			dev.trademaster.compat.McClicks.click(mc.gameMode, 0, foodSlot, originalSlot, dev.trademaster.compat.McClicks.Click.SWAP, player);
 			return;
 		}
@@ -183,6 +189,7 @@ public final class AutoEat {
 		if (retries < 2) {
 			retries++;
 			ticks = 0;
+			swapInSent = false;
 			return;
 		}
 		reset();
@@ -272,6 +279,7 @@ public final class AutoEat {
 			stage = Stage.SWAP_OUT;
 			ticks = 0;
 			retries = 0;
+			swapOutSent = false;
 		} else if (foodSlot != originalSlot) {
 			stage = Stage.RESTORE_SLOT;
 			ticks = 0;
@@ -289,11 +297,12 @@ public final class AutoEat {
 			ticks = 0;
 			return;
 		}
-		if (sameStack(player.getInventory().getItem(originalSlot), originalStack)) {
+		if (!swapOutSent && sameStack(player.getInventory().getItem(originalSlot), originalStack)) {
 			finishSwapOut(player);
 			return;
 		}
-		if (ticks == 1) {
+		if (ticks == 1 && !swapOutSent) {
+			swapOutSent = true;
 			dev.trademaster.compat.McClicks.click(mc.gameMode, 0, foodSlot, originalSlot, dev.trademaster.compat.McClicks.Click.SWAP, player);
 			return;
 		}
@@ -306,6 +315,7 @@ public final class AutoEat {
 		if (retries < 3) {
 			retries++;
 			ticks = 0;
+			swapOutSent = false;
 			return;
 		}
 		reset();
