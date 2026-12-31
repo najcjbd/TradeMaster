@@ -163,6 +163,7 @@
   "trademaster.message.out_of_bounds": "讲台坐标超出建筑高度上限，停止运行",
   "trademaster.message.button_missing": "该坐标处没有找到按钮，请重新选取坐标",
   "trademaster.message.button_not_pressed": "多次尝试后按钮仍未被激活",
+  "trademaster.message.button_out_of_reach": "按钮坐标超出玩家触及范围，请重新选取坐标",
   "trademaster.message.button_still_powered": "按钮持续通电过久——被外部红石保持激活，请移除按钮附近的电源后重试",
   "trademaster.message.presser_no_empty_slot": "热栏没有空槽，手持方块时无法安全按下按钮",
   "trademaster.message.naming_skipped": "命名跳过（%s），直接送走",

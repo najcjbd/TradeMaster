@@ -163,6 +163,7 @@
   "trademaster.message.out_of_bounds": "Lectern position is above the build height limit, stopping",
   "trademaster.message.button_missing": "No button found at that position; pick the position again",
   "trademaster.message.button_not_pressed": "Button did not activate after several attempts",
+  "trademaster.message.button_out_of_reach": "Button position is out of the player's reach; pick the position again",
   "trademaster.message.button_still_powered": "Button stayed powered too long — external redstone is holding it on; remove the power source near the button and retry",
   "trademaster.message.presser_no_empty_slot": "No empty hotbar slot; cannot press the button safely while holding a block",
   "trademaster.message.naming_skipped": "Naming skipped (%s), sending away",

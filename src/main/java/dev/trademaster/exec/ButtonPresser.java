@@ -73,6 +73,11 @@ public class ButtonPresser {
 			restoreSlot(player);
 			return StepResult.failed(McText.translatable("trademaster.message.button_missing"));
 		}
+		if (!this.pressed
+				&& !dev.trademaster.compat.McPlayer.withinBlockInteractionRange(player, this.buttonPos, 1.0)) {
+			restoreSlot(player);
+			return StepResult.failed(McText.translatable("trademaster.message.button_out_of_reach"));
+		}
 
 		if (this.pressed) {
 			this.confirmTicks++;

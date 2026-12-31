@@ -116,8 +116,8 @@ public final class OffhandStageUndo {
 			} else if (!McItem.sameItemSameComponents(off, p.displaced) || off.getCount() != p.displaced.getCount()) {
 				continue;
 			}
-			if (plainResult && !p.displaced.isEmpty()) {
-				relocatePlainResult(player, p.slot);
+			if (plainResult && !p.displaced.isEmpty() && !relocatePlainResult(player, p.slot)) {
+				continue; // wait (bounded by p.ticks) for a slot; never swap the result into offhand
 			}
 			int previousSelection = McPlayer.selectedSlot(player);
 			if (previousSelection != p.slot) Interactions.selectHotbarSlot(player, p.slot);

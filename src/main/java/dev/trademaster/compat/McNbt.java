@@ -104,10 +104,9 @@ public final class McNbt {
 		}
 		return true;
 		//?} else {
-		/*net.minecraft.nbt.CompoundTag required = cost.getTag();
-		if (required == null || required.isEmpty()) return true;
-		net.minecraft.nbt.CompoundTag actual = stack.getTag();
-		return actual != null && contains(actual, required);*/
+		/*// legacy auto-fill (MerchantMenu.moveFromInventoryToPaymentSlot) compares exact
+		// item+tags; a plain cost does not accept an extra-tagged stack
+		return ItemStack.isSameItemSameTags(stack, cost);*/
 		//?}
 	}
 

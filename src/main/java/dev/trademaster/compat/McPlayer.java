@@ -62,13 +62,12 @@ public final class McPlayer {
 		/*return player.isWithinBlockInteractionRange(pos, range);*/
 		//?} elif >=1.21 {
 		return player.canInteractWithBlock(pos, range);
+		//?} elif >=1.19 {
+		/*net.minecraft.world.phys.Vec3 center = net.minecraft.world.phys.Vec3.atCenterOf(pos);
+		return player.getEyePosition().distanceToSqr(center) <= 36.0;*/
 		//?} else {
-		/*double reach = 4.5 + range;
-		net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
-		double dx = Math.max(0.0, Math.max(pos.getX() - eye.x, eye.x - (pos.getX() + 1)));
-		double dy = Math.max(0.0, Math.max(pos.getY() - eye.y, eye.y - (pos.getY() + 1)));
-		double dz = Math.max(0.0, Math.max(pos.getZ() - eye.z, eye.z - (pos.getZ() + 1)));
-		return dx * dx + dy * dy + dz * dz < reach * reach;*/
+		/*net.minecraft.world.phys.Vec3 center = net.minecraft.world.phys.Vec3.atCenterOf(pos);
+		return player.distanceToSqr(center) < 64.0;*/
 		//?}
 	}
 

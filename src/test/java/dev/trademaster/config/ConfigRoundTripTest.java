@@ -847,4 +847,13 @@ class ConfigRoundTripTest {
 		// must serialize cleanly (a surviving NaN would make Gson throw)
 		ConfigTest.write(c());
 	}
+
+	@Test
+	void absentDirectionKeysClearStaleValuesOnReload() {
+		c().curseDropYaw = 12.0f;
+		c().curseDropPitch = 34.0f;
+		ConfigTest.read(c(), parse("{\"grindstone\":{}}"));
+		assertNull(c().curseDropYaw);
+		assertNull(c().curseDropPitch);
+	}
 }

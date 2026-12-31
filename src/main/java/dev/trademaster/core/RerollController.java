@@ -453,7 +453,7 @@ public final class RerollController {
 		// material/axe/lectern failures must reject the start right here: deferring
 		// them to the first precheck tick reported "started", closed the GUI and the
 		// user's in-progress pick, then stopped one tick later
-		Component preconditionFailure = Preconditions.check();
+		Component preconditionFailure = Preconditions.check(s);
 		if (preconditionFailure != null) {
 			chat(preconditionFailure.copy().withStyle(ChatFormatting.RED));
 			return false;
@@ -582,6 +582,14 @@ public final class RerollController {
 	public static void tick(Minecraft client) {
 		dev.trademaster.config.WorldScope.sync(client);
 		dev.trademaster.exec.OffhandStageUndo.tick(client);
+		if (dev.trademaster.anticheat.SafeTeleport.isAbortPushbackActive()) {
+			if (client.player == null || client.level == null || client.player.isDeadOrDying()) {
+				dev.trademaster.anticheat.SafeTeleport.abandon();
+			} else if (!client.isPaused()) {
+				dev.trademaster.anticheat.SafeTeleport.tick();
+			}
+			if (dev.trademaster.anticheat.SafeTeleport.isAbortPushbackActive()) return;
+		}
 		if (dev.trademaster.exec.AutoEat.tickActive(client)) return;
 		if (phase == Phase.IDLE) return;
 		SmoothRotation.renderTick();
@@ -961,7 +969,7 @@ public final class RerollController {
 		// needs to run periodically, not on every tick of the PRECHECK phase
 		int precheckInterval = Math.max(1, TradeMasterConfig.INSTANCE.villagerCheckInterval);
 		if (phaseTicks % precheckInterval == 0) {
-			Component failure = Preconditions.check();
+			Component failure = Preconditions.check(s);
 			if (failure != null) {
 				stop(failure.copy().withStyle(ChatFormatting.RED), null);
 				return;
@@ -1319,7 +1327,7 @@ public final class RerollController {
 			// PRECHECK only runs at start; materials (books/emeralds, axe,
 			// lectern, name tags) can run out after several locks. Re-check before
 			// spending another villager + rerolls on a lock that cannot happen.
-			Component materials = Preconditions.check();
+			Component materials = Preconditions.check(s);
 			if (materials != null) {
 				stop(materials.copy().withStyle(ChatFormatting.RED), null);
 				return;
@@ -1730,7 +1738,7 @@ public final class RerollController {
 
 	private static void tickLock(Minecraft client, LocalPlayer player, RunSession s) {
 		if (lockExhaustionDepositPending) {
-			finishLockExhaustion(client, player);
+			finishLockExhaustion(client, player, s);
 			return;
 		}
 		if (s.matchedTrade != null) {
@@ -1800,7 +1808,12 @@ public final class RerollController {
 		}
 		Component failedFullReason = null;
 		if (!lockSlotPrepared) {
-			if (!Preconditions.hasFreeSlot(player) || depositor != null) {
+			boolean hasRoom = Preconditions.hasFreeSlot(player);
+			if (!hasRoom && s.matchedTrade != null) {
+				hasRoom = Preconditions.hasRoomForLock(player,
+						s.matchedTrade.purchase().costs(), s.matchedTrade.purchase().result());
+			}
+			if (!hasRoom || depositor != null) {
 				if (depositor == null) {
 					depositor = createBookDisposal();
 				}
@@ -1830,7 +1843,10 @@ public final class RerollController {
 					depositor = null;
 					phaseTicks = 0;
 				}
-				if (!Preconditions.hasFreeSlot(player)) {
+				boolean roomNow = Preconditions.hasFreeSlot(player)
+						|| (s.matchedTrade != null && Preconditions.hasRoomForLock(player,
+								s.matchedTrade.purchase().costs(), s.matchedTrade.purchase().result()));
+				if (!roomNow) {
 					// no room for the book the lock purchase would yield: it would
 					// be dropped on the ground (possibly into the void). Stop before
 					// locking and leave the villager in place — once the player frees
@@ -1999,7 +2015,7 @@ public final class RerollController {
 				if (s.matchedTrade != null && s.matchedTrade.offerIndex() >= 0
 						&& s.matchedTrade.offerIndex() < offers.size()) {
 					Component lack = Preconditions.shortfall(player,
-							OfferCosts.chargedSlots(offers.get(s.matchedTrade.offerIndex())));
+							offers.get(s.matchedTrade.offerIndex()));
 					if (lack != null) reason = lack;
 				}
 				stop(reason, ChatFormatting.RED);
@@ -2011,7 +2027,7 @@ public final class RerollController {
 				previewReroll(client, s);
 				return;
 			}
-			if (!Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(offer))) {
+			if (!Preconditions.checkLockMaterials(player, offer)) {
 				// the matched offer became unaffordable (emeralds spent manually):
 				// the villager is still unlocked, so treat it like a drift — give the
 				// budget back and re-detect. The affordability gate in handleOffers
@@ -2020,6 +2036,11 @@ public final class RerollController {
 				// buying some other book could never pass the purchase fingerprint and
 				// only reignited the re-detect loop.)
 				freeReroll(client, s);
+				return;
+			}
+			if (!Preconditions.hasRoomForLock(player, offer)) {
+				closeMerchantMenuIfOpen(client);
+				stop(McText.translatable("trademaster.message.inventory_full"), ChatFormatting.RED);
 				return;
 			}
 			if (lockRetryDelayTicks > 0) {
@@ -2075,6 +2096,13 @@ public final class RerollController {
 			// the match and reroll instead of retrying or dispatching the villager
 			debug("lock: slot previews a still-locked trade, rerolling");
 			previewReroll(client, s);
+			return;
+		}
+		if (lockExecutor.refused()) {
+			// the raw pickup click produced no server result at all: nothing was bought,
+			// so this is a clean rejection rather than an uncertain purchase
+			debug("lock: purchase click refused by the server, counting as rejection");
+			lockRejected(client, s);
 			return;
 		}
 		if (!lockExecutor.drifted() && !lockExecutor.uncertain()) {
@@ -2179,7 +2207,7 @@ public final class RerollController {
 				lockExhaustionDepositPending = true;
 				return;
 			}
-			resumeAfterLockExhaustion(client);
+			resumeAfterLockExhaustion(client, s);
 			return;
 		}
 		lockRetryDelayTicks = 40;
@@ -2192,7 +2220,7 @@ public final class RerollController {
 	 * rechecked and rerolling resumes. Runs at the top of tickLock so the
 	 * pending state can never fall through into villager interaction.
 	 */
-	private static void finishLockExhaustion(Minecraft client, LocalPlayer player) {
+	private static void finishLockExhaustion(Minecraft client, LocalPlayer player, RunSession s) {
 		Component failedFullReason = null;
 		// Defensive, unreachable today (audited 2026-09-19): the flag is only set
 		// together with the depositor in lockRejected.
@@ -2217,11 +2245,11 @@ public final class RerollController {
 					: McText.translatable("trademaster.message.inventory_full"), ChatFormatting.RED);
 			return;
 		}
-		resumeAfterLockExhaustion(client);
+		resumeAfterLockExhaustion(client, s);
 	}
 
-	private static void resumeAfterLockExhaustion(Minecraft client) {
-		Component materials = Preconditions.check();
+	private static void resumeAfterLockExhaustion(Minecraft client, RunSession s) {
+		Component materials = Preconditions.check(s);
 		if (materials != null) {
 			stop(materials.copy().withStyle(ChatFormatting.RED), null);
 			return;
@@ -2689,7 +2717,7 @@ public final class RerollController {
 			LocalPlayer player = Minecraft.getInstance().player;
 			MerchantOffer matchedOffer = snapshot.offers().get(hit.offerIndex());
 			boolean payable = player != null
-					&& Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(matchedOffer));
+					&& Preconditions.checkLockMaterials(player, matchedOffer);
 			if (!payable) {
 				// The matched book cannot be paid for. Locking the villager is what the
 				// run is after and a single purchase does it, so buy the cheapest OTHER
@@ -2734,7 +2762,7 @@ public final class RerollController {
 					// name the slot that cannot be paid; the emerald wording stays as the
 					// fallback when the offer vanished before we could look at it
 					Component lack = player != null && hit.offerIndex() < snapshot.offers().size()
-							? Preconditions.shortfall(player, OfferCosts.chargedSlots(snapshot.offers().get(hit.offerIndex())))
+							? Preconditions.shortfall(player, snapshot.offers().get(hit.offerIndex()))
 							: null;
 					stop(lack != null ? lack
 							: McText.translatable("trademaster.message.material_short"),
@@ -2769,7 +2797,7 @@ public final class RerollController {
 			// materials can run out mid-run while one villager keeps being rerolled
 			// (the pre-summon recheck only runs between villagers); re-check before
 			// every new roll so the run stops instead of burning axe durability
-			Component materials = Preconditions.check();
+			Component materials = Preconditions.check(s);
 			if (materials != null) {
 				closeMerchantMenuIfOpen(Minecraft.getInstance());
 				stop(materials.copy().withStyle(ChatFormatting.RED), null);
@@ -3479,7 +3507,7 @@ public final class RerollController {
 		if (matchedIsPreview) return hit.offerIndex();
 		boolean matchedPayable = hit != null && player != null
 				&& hit.offerIndex() >= 0 && hit.offerIndex() < offers.size()
-				&& Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(offers.get(hit.offerIndex())));
+				&& Preconditions.checkLockMaterials(player, offers.get(hit.offerIndex()));
 		if (!matchedPayable && player != null) {
 			// the matched book is unaffordable (emeralds spent, or a combo priced
 			// above what the player carries while every single target still fits):
@@ -3528,7 +3556,7 @@ public final class RerollController {
 			if (!allKeyed) continue;
 			int price = TradeMatcher.offerPrice(offer);
 			if (price >= bestPrice) continue;
-			if (!Preconditions.checkLockMaterials(player, OfferCosts.chargedSlots(offer))) continue;
+			if (!Preconditions.checkLockMaterials(player, offer)) continue;
 			bestSlot = i;
 			bestPrice = price;
 		}
@@ -3540,13 +3568,22 @@ public final class RerollController {
 	 * matched-trade fingerprint would fail the first stage, drift, and free-reroll
 	 * into matching the same unaffordable book again — the old livelock. */
 	private static TradeMatcher.MatchedBook bookFingerprint(MerchantOffer offer, int slot) {
-		java.util.ArrayList<TradeMatcher.MatchPart> parts = new java.util.ArrayList<>();
+		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
+		java.util.ArrayList<TradeMatcher.MatchPart> qualifying = new java.util.ArrayList<>();
+		java.util.ArrayList<TradeMatcher.MatchPart> all = new java.util.ArrayList<>();
 		var enchantments = McEnchantments.of(offer.getResult());
 		for (var entry : enchantments.entrySet()) {
 			ResourceLocation id = entry.getKey().unwrapKey().map(McRegistry::keyId).orElse(null);
-			if (id != null) parts.add(new TradeMatcher.MatchPart(id, entry.getValue()));
+			if (id == null) continue;
+			TradeMatcher.MatchPart part = new TradeMatcher.MatchPart(id, entry.getValue());
+			all.add(part);
+			EnchantmentTarget target = config.enchantments.get(id);
+			if (target != null && target.enabled() && part.level() >= target.level()
+					&& TradeMatcher.targetMatchable(target)) {
+				qualifying.add(part);
+			}
 		}
-		return new TradeMatcher.MatchedBook(List.copyOf(parts), List.copyOf(parts),
+		return new TradeMatcher.MatchedBook(List.copyOf(qualifying), List.copyOf(all),
 				TradeMatcher.offerPrice(offer), slot,
 				TradeMatcher.MatchedBook.fingerprintCosts(OfferCosts.slots(offer)),
 				offer.getResult().copy());
@@ -3752,6 +3789,7 @@ public final class RerollController {
 	/** Silent stop used on disconnect: no chat, no overlay writes from foreign threads. */
 	public static void shutdown() {
 		stop(null, null);
+		dev.trademaster.anticheat.SafeTeleport.abandon();
 		dev.trademaster.exec.AutoEat.reset();
 	}
 

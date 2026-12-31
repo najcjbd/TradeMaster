@@ -479,6 +479,9 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 					String conflict = fallbackConflict(this.id);
 					if (conflict != null) {
 						config.customEnchantNames.put(this.id, oldAlias);
+						McEditBox.setValue(this.field, oldAlias);
+						this.dirty = false;
+						this.pendingClear = false;
 						this.conflictKey = conflict;
 						return false;
 					}

@@ -2,6 +2,7 @@ package dev.trademaster.matching;
 
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.trading.MerchantOffer;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -26,6 +27,15 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class OfferCosts {
 
 	private OfferCosts() {}
+
+	/** One live cost slot: the stack (count included) plus the exact candidate
+	 * predicate from the server offer, or null on pre-ItemCost nodes. */
+	public record CostSlot(ItemStack stack, @Nullable java.util.function.Predicate<ItemStack> matcher) {
+		public boolean accepts(ItemStack carried) {
+			return this.matcher != null ? this.matcher.test(carried)
+					: dev.trademaster.compat.McNbt.matchesCost(carried, this.stack);
+		}
+	}
 
 	/** Field list per offer class, so the reflection runs once per class instead of
 	 * per offer per tick. */
@@ -82,6 +92,50 @@ public final class OfferCosts {
 		}
 		return slots;
 	}
+
+	/** Cost slots for material checks, carrying each slot's real ItemCost predicate so
+	 * default-valued required components are not lost when the stack patch is built. */
+	public static List<CostSlot> chargedCostSlots(MerchantOffer offer) {
+		//? if >=1.21 {
+		List<Field> fields = SLOT_FIELDS.computeIfAbsent(offer.getClass(), OfferCosts::findSlotFields);
+		List<CostSlot> out = new ArrayList<>();
+		if (fields.size() < 2) {
+			out.add(costSlot(offer.getItemCostA(), offer.getCostA()));
+			offer.getItemCostB().ifPresent(cost -> out.add(costSlot(cost, cost.itemStack())));
+			return out;
+		}
+		for (int i = 0; i < fields.size(); i++) {
+			net.minecraft.world.item.trading.ItemCost cost = readAsCost(offer, fields.get(i));
+			ItemStack stack = i == 0 ? offer.getCostA()
+					: (cost == null ? ItemStack.EMPTY : cost.itemStack());
+			out.add(cost == null ? new CostSlot(stack, null) : costSlot(cost, stack));
+		}
+		return out;
+		//?} else {
+		/*List<CostSlot> out = new ArrayList<>();
+		for (ItemStack stack : chargedSlots(offer)) out.add(new CostSlot(stack, null));
+		return out;*/
+		//?}
+	}
+
+	//? if >=1.21 {
+	private static CostSlot costSlot(net.minecraft.world.item.trading.ItemCost cost, ItemStack stack) {
+		return new CostSlot(stack, cost::test);
+	}
+
+	private static net.minecraft.world.item.trading.@Nullable ItemCost readAsCost(Object owner, Field field) {
+		try {
+			Object value = field.get(owner);
+			if (value instanceof net.minecraft.world.item.trading.ItemCost cost) return cost;
+			if (value instanceof Optional<?> optional) {
+				return optional.orElse(null) instanceof net.minecraft.world.item.trading.ItemCost cost ? cost : null;
+			}
+			return null;
+		} catch (Throwable ignored) {
+			return null;
+		}
+	}
+	//?}
 
 	/** Declared ItemCost / Optional&lt;ItemCost&gt; fields, in declaration order, walking
 	 * the whole class hierarchy: a mod that extends the trade object may add slots, and

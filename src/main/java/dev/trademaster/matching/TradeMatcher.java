@@ -389,6 +389,20 @@ public class TradeMatcher {
 		return this.needs.isEmpty();
 	}
 
+	/** Snapshot of the live outstanding need budgets (id -> current top budget),
+	 * including locked/hunt-overridden entries. Used by the material precheck so a
+	 * target already covered by a named villager/lock, or running at a hunt budget,
+	 * is not demanded at its full configured price. */
+	public Map<ResourceLocation, Integer> needBudgets() {
+		Map<ResourceLocation, Integer> out = new LinkedHashMap<>();
+		for (Map.Entry<ResourceLocation, IntHeapPriorityQueue> entry : this.needs.entrySet()) {
+			if (entry.getValue() != null && !entry.getValue().isEmpty()) {
+				out.put(entry.getKey(), entry.getValue().firstInt());
+			}
+		}
+		return out;
+	}
+
 	/** Drops targets already locked this run: the rebuild in buildNeeds wiped the
 	 * in-session memory, and without naming/auto-disable no other voucher exists. */
 	public void dropLocked(Set<ResourceLocation> lockedIds) {
