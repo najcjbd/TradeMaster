@@ -119,6 +119,11 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 			target = new EnchantmentTarget(this.id, false, editableMaxLevel(), 64);
 		}
 		if (enabled) {
+			// Lift an unreachable cap BEFORE the conflict gate: the raised target can
+			// enter the deduction index, so a refused enable must not leave it colliding.
+			int floor = Math.min(64, TradeMasterConfig.INSTANCE.minimumEditablePrice(this.id, target.level()));
+			boolean raised = target.maxPrice() < floor;
+			if (raised) target = target.withMaxPrice(floor);
 			// enabling can introduce a name/alias that the deduction index cannot
 			// attribute (it drops every name shared by two ids): refuse instead of
 			// silently breaking named-villager deduction for both sides
@@ -132,14 +137,7 @@ public class EnchantmentEntry extends AbstractSelectionList.Entry<EnchantmentEnt
 				}
 				return false;
 			}
-			// AFTER the gate (a refused enable must not persist a raised cap): a cap
-			// lowered below the effective minimum while the charged-price basis was on
-			// is unmatchable now, so lift it on enable
-			int floor = Math.min(64, TradeMasterConfig.INSTANCE.minimumEditablePrice(this.id, target.level()));
-			if (target.maxPrice() < floor) {
-				target = target.withMaxPrice(floor);
-				McEditBox.setValue(this.maxPriceField, String.valueOf(floor));
-			}
+			if (raised) McEditBox.setValue(this.maxPriceField, String.valueOf(floor));
 		}
 		if (!enabled) {
 			// hidden fields must not keep focus: charTyped only checks isFocused,

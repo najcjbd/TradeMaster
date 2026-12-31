@@ -424,57 +424,21 @@ public final class LecternRestock {
 		return bringLegacyAxeToHand(mc, player);
 	}
 
-	/** Equips the derived tool (by item identity), preferring a healthy copy. */
+	/** Equips the best carried copy of the derived tool (same durability / Unbreaking
+	 * tie-break chooseTool uses, preferring a healthy copy with the guard on). */
 	private static ToolState equipChosenTool(Minecraft mc, LocalPlayer player, Item tool) {
-		var inventory = player.getInventory();
-		boolean guardDurability = TradeMasterConfig.INSTANCE.preventAxeBreaking;
-		ItemStack held = McPlayer.selectedItem(player);
-		// a nearly-broken copy already in hand must not short-circuit: the skip loop
-		// below still has to run so a healthy spare can replace it
-		if (held.getItem() == tool && (!guardDurability || !toolNearlyBroken(held))) {
-			return ToolState.READY;
-		}
-		int brokenFallback = -1;
-		for (int i = 0; i < 36; i++) {
-			ItemStack stack = inventory.getItem(i);
-			if (stack.getItem() != tool) continue;
-			if (guardDurability && toolNearlyBroken(stack)) {
-				if (brokenFallback < 0) brokenFallback = i;
-				continue;
-			}
-			return equipTool(mc, player, i);
-		}
-		if (player.getOffhandItem().getItem() == tool
-				&& (!guardDurability || !toolNearlyBroken(player.getOffhandItem()) || brokenFallback < 0)) {
-			return equipOffhandTool(mc, player);
-		}
-		return brokenFallback >= 0 ? equipTool(mc, player, brokenFallback) : ToolState.NONE;
+		int slot = RigTarget.bestToolSlot(player, tool);
+		if (slot < 0) return ToolState.NONE;
+		if (slot == McPlayer.selectedSlot(player)) return ToolState.READY;
+		return slot == 40 ? equipOffhandTool(mc, player) : equipTool(mc, player, slot);
 	}
 
 	/** The legacy path: the block has no better-than-hand tool, so an axe is required. */
 	private static ToolState bringLegacyAxeToHand(Minecraft mc, LocalPlayer player) {
-		var inventory = player.getInventory();
-		boolean guardDurability = TradeMasterConfig.INSTANCE.preventAxeBreaking;
-		ItemStack held = McPlayer.selectedItem(player);
-		if (McTools.isAxe(held) && (!guardDurability || !toolNearlyBroken(held))) {
-			return ToolState.READY;
-		}
-		int brokenFallback = -1;
-		for (int i = 0; i < 36; i++) {
-			ItemStack stack = inventory.getItem(i);
-			if (!(McTools.isAxe(stack))) continue;
-			if (guardDurability && toolNearlyBroken(stack)) {
-				if (brokenFallback < 0) brokenFallback = i;
-				continue;
-			}
-			return equipTool(mc, player, i);
-		}
-		ItemStack offhand = player.getOffhandItem();
-		if (McTools.isAxe(offhand)
-				&& (!guardDurability || !toolNearlyBroken(offhand) || brokenFallback < 0)) {
-			return equipOffhandTool(mc, player);
-		}
-		return brokenFallback >= 0 ? equipTool(mc, player, brokenFallback) : ToolState.NONE;
+		int slot = RigTarget.bestSlot(player, stack -> McTools.isAxe(stack));
+		if (slot < 0) return ToolState.NONE;
+		if (slot == McPlayer.selectedSlot(player)) return ToolState.READY;
+		return slot == 40 ? equipOffhandTool(mc, player) : equipTool(mc, player, slot);
 	}
 
 	/** Swaps the offhand item into the main hand. Menu slot 45 is the offhand in

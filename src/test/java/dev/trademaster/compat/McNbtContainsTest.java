@@ -41,6 +41,16 @@ class McNbtContainsTest {
 	}
 
 	@Test
+	void numericPrecisionZeroAndListMultiplicity() {
+		assertNotNull(McNbt.parse("{Big:9007199254740993L}"));
+		assertFalse(McNbt.contains(McNbt.parse("{Big:9007199254740992L}"),
+				McNbt.parse("{Big:9007199254740993L}")));
+		assertTrue(McNbt.contains(McNbt.parse("{Zero:-0.0d}"), McNbt.parse("{Zero:0.0d}")));
+		assertFalse(McNbt.contains(McNbt.parse("{L:[1]}"), McNbt.parse("{L:[1,1]}")));
+		assertTrue(McNbt.contains(McNbt.parse("{L:[1,2,3]}"), McNbt.parse("{L:[2,1]}")));
+	}
+
+	@Test
 	void enchantmentComponentShapesMatchEitherEra() {
 		// 1.20.5-1.21.4 wrap the map in levels; 1.21.5+ store it flat
 		var wrapped = McNbt.parse("{'minecraft:enchantments':{levels:{'minecraft:sharpness':5},show_in_tooltip:1b}}");

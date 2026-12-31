@@ -92,6 +92,9 @@ class GoodEnchantFilterTest {
 		assertNull(GoodEnchantFilter.parse("sharpness:5..6..7"));
 		assertNull(GoodEnchantFilter.parse("sharpness:5.6"));
 		assertNull(GoodEnchantFilter.parse("sharpness:-1"));
+		assertNull(GoodEnchantFilter.parse("sharpness:..0"));
+		assertNull(GoodEnchantFilter.parse("sharpness:0..0"));
+		assertNull(GoodEnchantFilter.parse("sharpness:1..0"));
 	}
 
 	@Test

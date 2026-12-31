@@ -6,6 +6,7 @@ import dev.trademaster.compat.PreviewCompat;
 import dev.trademaster.compat.McRegistry;
 import dev.trademaster.compat.McEnchantments;
 import dev.trademaster.compat.McItem;
+import dev.trademaster.matching.OfferCosts;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.Items;
@@ -16,6 +17,7 @@ import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.item.trading.MerchantOffers;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -97,15 +99,19 @@ public final class DetectionHub {
 			suppressMerchantScreensUntilNanos = System.nanoTime() + POST_DISARM_SUPPRESS_NANOS;
 		}
 		armed = null;
-		// a reconnecting server restarts its container-id counter: a stale id could otherwise
-		// swallow the next session's first offers packet
-		lastSuppressedContainerId = -1;
 	}
 
 	/** Drops the residual suppression window left by {@link #disarm}. The LOCK
 	 * phase re-opens the merchant menu on purpose right after a delivery, and a
 	 * stopped pipeline must not swallow the player's own merchant screens. */
 	public static void clearPostDisarmSuppression() {
+		suppressMerchantScreensUntilNanos = 0L;
+	}
+
+	/** New connection/login: server container-id counters restart, so the stale-packet
+	 * anchor must be forgotten here (not on every disarm/clear). */
+	public static void resetSession() {
+		armed = null;
 		suppressMerchantScreensUntilNanos = 0L;
 		lastSuppressedContainerId = -1;
 	}
@@ -348,7 +354,7 @@ public final class DetectionHub {
 			// the result COUNT is part of the offer's identity everywhere else in the
 			// pipeline (goods match on result.getCount()), so a channel disagreement
 			// on it must be rejected here too
-			if (!McItem.sameItem(oa.getResult(), ob.getResult())
+			if (!McItem.sameItemSameComponents(oa.getResult(), ob.getResult())
 					|| oa.getResult().getCount() != ob.getResult().getCount()) return false;
 
 			if (oa.getResult().is(Items.ENCHANTED_BOOK)) {
@@ -372,10 +378,13 @@ public final class DetectionHub {
 				}
 			}
 
-			if (!McItem.sameItem(oa.getBaseCostA(), ob.getBaseCostA())
-					|| oa.getBaseCostA().getCount() != ob.getBaseCostA().getCount()) return false;
-			if (!McItem.sameItem(oa.getCostB(), ob.getCostB())
-					|| oa.getCostB().getCount() != ob.getCostB().getCount()) return false;
+			List<ItemStack> costsA = OfferCosts.slots(oa);
+			List<ItemStack> costsB = OfferCosts.slots(ob);
+			if (costsA.size() != costsB.size()) return false;
+			for (int c = 0; c < costsA.size(); c++) {
+				if (!McItem.sameItemSameComponents(costsA.get(c), costsB.get(c))
+						|| costsA.get(c).getCount() != costsB.get(c).getCount()) return false;
+			}
 		}
 
 		return true;

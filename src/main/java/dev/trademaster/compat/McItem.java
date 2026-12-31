@@ -34,6 +34,16 @@ public final class McItem {
 		//?}
 	}
 
+	/** Whether the stack carries the unbreakable flag (its durability never drops). */
+	public static boolean isUnbreakable(ItemStack stack) {
+		//? if >=1.20.5 {
+		return stack.get(DataComponents.UNBREAKABLE) != null;
+		//?} else {
+		/*net.minecraft.nbt.CompoundTag tag = stack.getTag();
+		return tag != null && tag.contains("Unbreakable") && tag.getBoolean("Unbreakable");*/
+		//?}
+	}
+
 	/** Whether two stacks are the same item (data ignored). Before 1.19.3 only the
 	 * item+NBT comparison existed. */
 	public static boolean sameItem(ItemStack a, ItemStack b) {

@@ -576,7 +576,8 @@ public final class ConfigPersistence {
 					? o.get("world").getAsString().trim() : null;
 			String d = o.has("dimension") && o.get("dimension").isJsonPrimitive()
 					? o.get("dimension").getAsString().trim() : null;
-			if (world.equals(w) && java.util.Objects.equals(dimText, d)) return o;
+			var parsedD = d == null || d.isEmpty() ? null : TradeMasterConfig.parseId(d);
+			if (world.equals(w) && java.util.Objects.equals(dimension, parsedD)) return o;
 		}
 		return null;
 	}

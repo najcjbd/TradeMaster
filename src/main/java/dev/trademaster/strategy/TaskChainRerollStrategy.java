@@ -113,13 +113,12 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 				return StepResult.failed(McText.literal("TradeMaster: player/level unavailable"));
 			}
 			this.ticks++;
-			if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 200) return StepResult.failed(McText.translatable("trademaster.error.reroll-timeout"));
-
 			BlockPos lecternPos = session.lecternPos;
 			// update the break gate EVERY tick (a present reading resets it); only a
 			// server-confirmed break may advance, and while it is client-absent but
 			// unconfirmed we must not keep swinging at air
 			if (this.breakGate.observe(mc.level, lecternPos)) return StepResult.DONE;
+			if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 200) return StepResult.failed(McText.translatable("trademaster.error.reroll-timeout"));
 			if (!LecternRestock.isWorkBlockAt(mc.level, lecternPos)) return StepResult.RUNNING;
 
 			if (!ensureLook(player, breakAim(lecternPos))) return StepResult.RUNNING;
@@ -187,9 +186,9 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 			// also the drop-entity packet trails the client-side block removal by
 			// up to a round trip, so an empty read is only "picked up" once a drop
 			// was actually seen — otherwise wait ~1s for it to appear
-			int limit = config.tpToItem ? 60 : 25;
+			int limit = config.tpToItem ? 90 : 50;
 			if (this.ticks > limit
-					|| (drops.isEmpty() && (this.seenDrop || this.ticks > 20))) {
+					|| (drops.isEmpty() && (this.seenDrop || this.ticks > 40))) {
 				if (tpBack(session)) {
 					if (++this.returnWaitTicks > 100) {
 						return StepResult.failed(McText.translatable("trademaster.error.reroll-timeout"));
@@ -297,13 +296,14 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 		@Override
 		public StepResult tick(RunSession session) {
 			this.ticks++;
-			if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 400) return StepResult.failed(McText.translatable(this.timeoutKey));
 			if (session.villager == null || !session.villager.isAlive()) {
 				return StepResult.failed(McText.translatable("trademaster.error.villager-gone"));
 			}
-			return McVillager.profession(session.villager).is(this.wanted)
-					? StepResult.DONE
-					: StepResult.RUNNING;
+			if (McVillager.profession(session.villager).is(this.wanted)) return StepResult.DONE;
+			if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 400) {
+				return StepResult.failed(McText.translatable(this.timeoutKey));
+			}
+			return StepResult.RUNNING;
 		}
 	}
 
@@ -322,15 +322,14 @@ public class TaskChainRerollStrategy implements RerollStrategy {
 				return StepResult.failed(McText.literal("TradeMaster: player/level unavailable"));
 			}
 			this.ticks++;
+			BlockPos lecternPos = session.lecternPos;
+			if (LecternRestock.isWorkBlockAt(mc.level, lecternPos)) return StepResult.DONE;
 			if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 200) {
 				// most often the villager keeps occupying the spot: recoverable by
 				// dispatching it, like the guardian ENSURE path does
 				TaskChainRerollStrategy.this.placementBlocked = true;
 				return StepResult.failed(McText.translatable("trademaster.error.reroll-timeout"));
 			}
-
-			BlockPos lecternPos = session.lecternPos;
-			if (LecternRestock.isWorkBlockAt(mc.level, lecternPos)) return StepResult.DONE;
 			if (lecternPos.getY() >= McLevel.maxY(mc.level)) {
 				return StepResult.failed(McText.translatable("trademaster.message.out_of_bounds"));
 			}

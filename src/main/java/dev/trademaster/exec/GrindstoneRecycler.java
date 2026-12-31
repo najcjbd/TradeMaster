@@ -294,17 +294,7 @@ public class GrindstoneRecycler implements BookDisposal {
 					return StepResult.RUNNING;
 				}
 				// counted once and reused: this branch runs every grind cycle tick
-				int enchantedBooks = Preconditions.countItem(player, Items.ENCHANTED_BOOK);
-				if (this.offhandStageLanded) {
-					// the client offhand is stale while the menu lacks an offhand slot:
-					// do not count the book we already swapped into the hotbar
-					ItemStack off = player.getOffhandItem();
-					if (off.is(Items.ENCHANTED_BOOK)
-							&& McItem.sameItemSameComponents(off, this.stagedBook)
-							&& off.getCount() <= this.stagedBook.getCount()) {
-						enchantedBooks -= off.getCount();
-					}
-				}
+				int enchantedBooks = this.countVisibleEnchantedBooks(player);
 				if (enchantedBooks == 0) {
 					Interactions.closeMenuSafely(player);
 					if (!undoOffhandStage(player)) deferStagedUndo(player);
@@ -444,7 +434,7 @@ public class GrindstoneRecycler implements BookDisposal {
 					return toGrindstone(player);
 				}
 				if (player.containerMenu.slots.get(2).getItem().isEmpty()) {
-					int enchanted = Preconditions.countItem(player, Items.ENCHANTED_BOOK);
+					int enchanted = this.countVisibleEnchantedBooks(player);
 					int plain = Preconditions.countItem(player, Items.BOOK);
 					if (enchanted == this.preEnchanted - 1 && plain == this.prePlain + 1) {
 						// the QUICK_MOVE is predicted locally: hold the state for a
@@ -1145,6 +1135,22 @@ public class GrindstoneRecycler implements BookDisposal {
 	 * slots. SCAN needs both answers and used to walk every slot (re-reading every
 	 * book's enchantments) twice per cycle. */
 	private record BookSlots(@Nullable Slot cursed, @Nullable Slot grindable) {}
+
+	/** Enchanted books the client can see, excluding the stale offhand copy left behind
+	 * after an offhand stage: the grindstone menu has no offhand slot, so that client slot
+	 * keeps showing the book we already swapped into the hotbar until the menu closes. */
+	private int countVisibleEnchantedBooks(net.minecraft.client.player.LocalPlayer player) {
+		int count = Preconditions.countItem(player, Items.ENCHANTED_BOOK);
+		if (this.offhandStageLanded) {
+			ItemStack off = player.getOffhandItem();
+			if (off.is(Items.ENCHANTED_BOOK)
+					&& McItem.sameItemSameComponents(off, this.stagedBook)
+					&& off.getCount() <= this.stagedBook.getCount()) {
+				count -= off.getCount();
+			}
+		}
+		return count;
+	}
 
 	private BookSlots scanBookSlots(net.minecraft.client.player.LocalPlayer player) {
 		Slot cursed = null;

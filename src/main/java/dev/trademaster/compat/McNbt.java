@@ -208,11 +208,15 @@ public final class McNbt {
 		}
 		if (filter instanceof ListTag filterList) {
 			if (!(live instanceof ListTag liveList)) return false;
+			// unordered subset, but every filter element consumes a DISTINCT live element:
+			// [x,x] cannot match a one-element live list
+			boolean[] used = new boolean[liveList.size()];
 			for (int i = 0; i < filterList.size(); i++) {
 				Tag wanted = filterList.get(i);
 				boolean found = false;
 				for (int j = 0; j < liveList.size(); j++) {
-					if (contains(liveList.get(j), wanted)) {
+					if (!used[j] && contains(liveList.get(j), wanted)) {
+						used[j] = true;
 						found = true;
 						break;
 					}
@@ -227,13 +231,37 @@ public final class McNbt {
 	private static boolean sameValue(Tag live, Tag filter) {
 		if (live instanceof net.minecraft.nbt.NumericTag a
 				&& filter instanceof net.minecraft.nbt.NumericTag b) {
-			//? if >=1.21.5 {
-			/*return Double.compare(a.doubleValue(), b.doubleValue()) == 0;*/
-			//?} else {
-			return Double.compare(a.getAsDouble(), b.getAsDouble()) == 0;
-			//?}
+			if (isIntegral(a) && isIntegral(b)) return longOf(a) == longOf(b);
+			double da = doubleOf(a);
+			double db = doubleOf(b);
+			if (da == 0.0) da = 0.0;
+			if (db == 0.0) db = 0.0;
+			return Double.compare(da, db) == 0;
 		}
 		return filter.equals(live);
+	}
+
+	private static boolean isIntegral(net.minecraft.nbt.NumericTag tag) {
+		return tag instanceof net.minecraft.nbt.ByteTag
+				|| tag instanceof net.minecraft.nbt.ShortTag
+				|| tag instanceof net.minecraft.nbt.IntTag
+				|| tag instanceof net.minecraft.nbt.LongTag;
+	}
+
+	private static long longOf(net.minecraft.nbt.NumericTag tag) {
+		//? if >=1.21.5 {
+		/*return tag.longValue();*/
+		//?} else {
+		return tag.getAsLong();
+		//?}
+	}
+
+	private static double doubleOf(net.minecraft.nbt.NumericTag tag) {
+		//? if >=1.21.5 {
+		/*return tag.doubleValue();*/
+		//?} else {
+		return tag.getAsDouble();
+		//?}
 	}
 
 	private McNbt() {}
