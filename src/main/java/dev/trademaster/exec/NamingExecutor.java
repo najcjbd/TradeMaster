@@ -286,6 +286,15 @@ public class NamingExecutor {
 		// the swap needs the inventory menu; the helper closes it only when the
 		// cursor stack can be returned (otherwise leave it to the player)
 		if (!Interactions.closeMenuSafely(player)) return;
+		if (!exactStack(player.getInventory().getItem(this.equipSwapSlot), this.equipDisplaced)) {
+			// EQUIP never landed: source still holds the tag, dest still holds the
+			// original item; swapping here would move the tag into the hotbar
+			this.equipSwapSlot = -1;
+			this.equipDestSlot = -1;
+			this.equipDisplaced = ItemStack.EMPTY;
+			this.restoreAttempts = 0;
+			return;
+		}
 		McClicks.click(mc.gameMode, 0, this.equipSwapSlot,
 				this.equipDestSlot >= 0 ? this.equipDestSlot : McPlayer.selectedSlot(player),
 				McClicks.Click.SWAP, player);
@@ -612,6 +621,21 @@ public class NamingExecutor {
 			}
 			return Result.RUNNING;
 		}
+		int restoreDest = this.equipDestSlot >= 0
+				? this.equipDestSlot : McPlayer.selectedSlot(player);
+		if (!exactStack(player.getInventory().getItem(this.equipSwapSlot), this.equipDisplaced)) {
+			// EQUIP never landed (swap rejected/corrected): nothing to swap back, and
+					// sending SWAP now would move the tag into the selected hotbar slot
+			this.equipSwapSlot = -1;
+			this.equipDestSlot = -1;
+			this.equipDisplaced = ItemStack.EMPTY;
+			this.restoreAttempts = 0;
+			if (this.equipOriginalSlot >= 0) {
+				Interactions.selectHotbarSlot(player, this.equipOriginalSlot);
+				this.equipOriginalSlot = -1;
+			}
+			return this.pendingFail != null ? Result.FAILED : Result.DONE;
+		}
 		if (!this.restoreSwapped) {
 			this.restoreSwapped = true;
 			// the tag was consumed by the naming interact; swap the previous
@@ -648,6 +672,11 @@ public class NamingExecutor {
 	}
 
 	// ---- helpers -------------------------------------------------------------
+
+	private static boolean exactStack(ItemStack a, ItemStack b) {
+		if (b.isEmpty()) return a.isEmpty();
+		return !a.isEmpty() && McItem.sameItemSameComponents(a, b) && a.getCount() == b.getCount();
+	}
 
 	/** Maps an inventory slot to a container slot given the container's own slot count. */
 	private static int containerSlot(int containerSlots, int invSlot) {

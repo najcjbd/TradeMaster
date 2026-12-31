@@ -108,10 +108,10 @@ public class MaliLibAdapter implements IConfigHandler {
 	}
 
 	public Screen screen(Screen parent) {
-		if (this.genericOptions.isEmpty() || this.labelsStale) {
-			this.labelsStale = false;
-			buildOptions();
-		}
+		// rebuild on every open: 0.21-0.25 have no onLanguageChanged callback, so
+		// captured I18n strings would otherwise stay in the old language
+		this.labelsStale = false;
+		buildOptions();
 		refreshFromModel();
 		ConfigGui gui = new ConfigGui(parent);
 		// GuiConfigsBase ignores the constructor's parent argument from 0.16.3 on;
@@ -169,7 +169,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		//? if >=1.21.1 {
 		return labeled(new ConfigBoolean(name, value, "", ""), key);
 		//?} else {
-		/*return new ConfigBoolean(key, value, I18n.get(key + ".comment"), key);*/
+		/*return new ConfigBoolean(I18n.get(key), value, I18n.get(key + ".comment"), I18n.get(key));*/
 		//?}
 	}
 
@@ -177,7 +177,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		//? if >=1.21.1 {
 		return labeled(new ConfigInteger(name, value, min, max, "", ""), key);
 		//?} else {
-		/*return new ConfigInteger(key, value, min, max, I18n.get(key + ".comment"));*/
+		/*return new ConfigInteger(I18n.get(key), value, min, max, I18n.get(key + ".comment"));*/
 		//?}
 	}
 
@@ -185,7 +185,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		//? if >=1.21.1 {
 		return labeled(new ConfigString(name, value, "", ""), key);
 		//?} else {
-		/*return new ConfigString(key, value, I18n.get(key + ".comment"));*/
+		/*return new ConfigString(I18n.get(key), value, I18n.get(key + ".comment"));*/
 		//?}
 	}
 
@@ -193,7 +193,7 @@ public class MaliLibAdapter implements IConfigHandler {
 		//? if >=1.21.1 {
 		return labeled(new ConfigOptionList(name, value, "", ""), key);
 		//?} else {
-		/*return new ConfigOptionList(key, value, I18n.get(key + ".comment"), key);*/
+		/*return new ConfigOptionList(I18n.get(key), value, I18n.get(key + ".comment"), I18n.get(key));*/
 		//?}
 	}
 

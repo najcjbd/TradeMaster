@@ -2962,6 +2962,8 @@ public final class RerollController {
 		for (String item : TradeMasterConfig.INSTANCE.airItems) {
 			h = h * 31 + (item == null ? 0 : item.hashCode());
 		}
+		// price-basis edits change minimumEditablePrice/targetMatchable pruning
+		h = h * 31 + (TradeMasterConfig.INSTANCE.discountedPriceAsSalePrice ? 1 : 0);
 		for (EnchantmentTarget target : TradeMasterConfig.INSTANCE.enchantments.values()) {
 			h = h * 31 + (target.enabled() ? 1 : 0);
 			if (!target.enabled()) continue;

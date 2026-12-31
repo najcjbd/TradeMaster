@@ -135,11 +135,17 @@ public final class GoodEnchantFilter {
 		if (!text.isEmpty()) text.append(", ");
 		if (exclude) text.append('!');
 		text.append(enchantment.id());
+		String path = enchantment.id().getPath();
+		boolean numericPath = !path.isEmpty()
+				&& path.chars().allMatch(c -> c >= '0' && c <= '9');
 		if (enchantment.absent()) {
 			text.append(":0");
 		} else if (enchantment.minLevel() == enchantment.maxLevel() && enchantment.maxLevel() > 0) {
 			text.append(':').append(enchantment.minLevel());
-		} else if (enchantment.minLevel() > 1 || enchantment.maxLevel() > 0) {
+		} else if (enchantment.minLevel() > 1 || enchantment.maxLevel() > 0
+				|| (numericPath && enchantment.minLevel() == 1 && enchantment.maxLevel() == 0)) {
+			// an unqualified present id like mod:123 is otherwise read back as a level;
+			// the explicit 1.. range keeps numeric-path ids lossless
 			text.append(':');
 			if (enchantment.minLevel() > 1 || enchantment.maxLevel() == 0) {
 				text.append(enchantment.minLevel());

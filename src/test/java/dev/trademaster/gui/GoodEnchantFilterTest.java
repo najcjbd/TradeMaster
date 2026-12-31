@@ -98,6 +98,20 @@ class GoodEnchantFilterTest {
 	}
 
 	@Test
+	void numericPathPresentIdRoundTrips() {
+		var id = McIds.of("mymod", "123");
+		GoodSpec.GoodEnchant present = GoodSpec.GoodEnchant.present(id);
+		String token = GoodEnchantFilter.token(present, false);
+		var parsed = parse(token);
+		assertEquals(1, parsed.include().size());
+		assertEquals(present, parsed.include().get(0));
+		var exact = parse("mymod:123:5");
+		assertEquals(id, exact.include().get(0).id());
+		assertEquals(5, exact.include().get(0).minLevel());
+		assertEquals(5, exact.include().get(0).maxLevel());
+	}
+
+	@Test
 	void tokenFormattingRoundTrips() {
 		var parsed = parse("minecraft:sharpness:..2, minecraft:mending, minecraft:unbreaking:0, !minecraft:fire_aspect:1..2");
 		assertNotNull(parsed);
