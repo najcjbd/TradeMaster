@@ -203,6 +203,15 @@ public final class Preconditions {
 			}
 		}
 
+		// The aggregate counts above do not know vanilla's payment-slot auto-fill:
+		// one stack can be swallowed whole by slot 0, leaving slot 1 empty (or a
+		// component variant cannot merge). Simulate each live demand's real slots.
+		for (int d = 0; d < demandSpecs.size(); d++) {
+			List<OfferCosts.CostSlot> synthetic = syntheticCostSlots(demandSpecs.get(d), demandPrices.get(d), config);
+			Component lack = shortfallSlots(player, synthetic);
+			if (lack != null) return lack;
+		}
+
 		if (workBlocks < 1 && !RigTarget.isWorkBlockAt(client.level, lectern)) {
 			// the default lectern keeps its established wording
 			return McText.translatable(RigTarget.workBlock() == net.minecraft.world.level.block.Blocks.LECTERN
@@ -219,6 +228,30 @@ public final class Preconditions {
 		}
 
 		return null;
+	}
+
+	private static List<OfferCosts.CostSlot> syntheticCostSlots(TradeOfferSpec spec, int price,
+			TradeMasterConfig config) {
+		List<OfferCosts.CostSlot> slots = new ArrayList<>();
+		List<TradeOfferSpec.TradeCost> costs = spec.costs();
+		for (int slot = 0; slot < costs.size(); slot++) {
+			TradeOfferSpec.TradeCost cost = costs.get(slot);
+			if (cost == null || cost.item() == null || config.isAirItem(cost.item())) {
+				slots.add(new OfferCosts.CostSlot(ItemStack.EMPTY, null));
+				continue;
+			}
+			int needed = slot == 0 ? price : (cost.count() < 0 ? 1 : cost.count());
+			Item item = needed <= 0 ? null
+					: McRegistry.value(McBuiltIn.items(), cost.item());
+			if (item == null) {
+				slots.add(new OfferCosts.CostSlot(ItemStack.EMPTY, null));
+				continue;
+			}
+			ItemStack stack = new ItemStack(item);
+			stack.setCount(needed);
+			slots.add(new OfferCosts.CostSlot(stack, null));
+		}
+		return slots;
 	}
 
 	/** The item's display name (an ItemStack is needed to resolve it, and this only

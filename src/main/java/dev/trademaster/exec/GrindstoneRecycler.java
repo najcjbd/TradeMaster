@@ -189,7 +189,7 @@ public class GrindstoneRecycler implements BookDisposal {
 		Minecraft mc = Minecraft.getInstance();
 		var player = mc.player;
 		if (player == null || mc.level == null || mc.gameMode == null) {
-			if (player != null) restoreHotbarSelection(player);
+			// abortCleanly() restores selection after undoOffhandStage
 			return StepResult.failed(McText.literal("TradeMaster: player/level unavailable"));
 		}
 		if (this.grindstone == null) {
@@ -199,7 +199,6 @@ public class GrindstoneRecycler implements BookDisposal {
 		}
 		this.ticks++;
 		if (TradeMasterConfig.INSTANCE.phaseTimeoutsEnabled && this.ticks > 20 * 180) {
-			restoreHotbarSelection(player);
 			return StepResult.failed(McText.translatable("trademaster.error.grindstone-timeout"));
 		}
 		this.curseRegistry = McRegistry.enchantments(mc.level);
@@ -602,6 +601,9 @@ public class GrindstoneRecycler implements BookDisposal {
 				} else if (invSlot < 9) {
 					this.dropSlot = invSlot;
 					this.dropStageRaw = false;
+					this.dropStageOffhand = false;
+					this.dropStageSource = -1;
+					this.dropStageResent = false;
 					this.dropStageDisplaced = ItemStack.EMPTY;
 					if (McPlayer.selectedSlot(player) != invSlot) {
 						if (this.originalSlot < 0) this.originalSlot = McPlayer.selectedSlot(player);
@@ -772,6 +774,7 @@ public class GrindstoneRecycler implements BookDisposal {
 						return StepResult.RUNNING;
 					}
 					this.dropSlot = -1;
+					clearDropStage();
 					return toGrindstone(player);
 				}
 				if (!this.dropSent) {

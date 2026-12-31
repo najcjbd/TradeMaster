@@ -682,6 +682,47 @@ class ConfigRoundTripTest {
 	}
 
 	@Test
+	void sameResultLegacyGoodsSaveAsDistinctEntries() {
+		ConfigTest.read(c(), parse("""
+				{"offers":{"goods":[
+				  {"result":"minecraft:composter","maxPrice":9,"costs":[]},
+				  {"result":"minecraft:composter","maxPrice":1,"costs":[]}
+				]}}"""));
+		assertEquals(2, c().goods.size());
+		JsonObject root = ConfigTest.write(c());
+		JsonArray saved = root.getAsJsonObject("offers").getAsJsonArray("goods");
+		assertEquals(2, saved.size());
+		JsonObject first = saved.get(0).getAsJsonObject();
+		JsonObject second = saved.get(1).getAsJsonObject();
+		assertFalse(first.get("id").getAsString().equals(second.get("id").getAsString()));
+		assertEquals(9, first.get("maxPrice").getAsInt());
+		assertEquals(1, second.get("maxPrice").getAsInt());
+		assertEquals("minecraft:composter", first.get("result").getAsString());
+		assertEquals("minecraft:composter", second.get("result").getAsString());
+		c().goods.clear();
+		ConfigTest.read(c(), root);
+		assertEquals(2, c().goods.size());
+		assertFalse(c().goods.get(0).id().equals(c().goods.get(1).id()));
+		assertEquals(9, c().goods.get(0).maxPrice());
+		assertEquals(1, c().goods.get(1).maxPrice());
+		assertEquals(McIds.mc("composter"), c().goods.get(0).result());
+		assertEquals(McIds.mc("composter"), c().goods.get(1).result());
+	}
+
+	@Test
+	void flatRootAliasChoicesIsNotParsedAsAnEnchantmentTarget() {
+		c().enchantments.clear();
+		c().aliasChoices.clear();
+		ConfigTest.read(c(), parse("""
+				{"aliasChoices":{"level":"minecraft:sharpness"},
+				 "minecraft:sharpness":{"enabled":true,"level":5,"maxPrice":20}}"""));
+		assertEquals(1, c().enchantments.size());
+		assertTrue(c().enchantments.containsKey(McIds.mc("sharpness")));
+		assertFalse(c().enchantments.containsKey(McIds.mc("aliaschoices")));
+		assertEquals(McIds.mc("sharpness"), c().aliasChoices.get("level"));
+	}
+
+	@Test
 	void integerMinValueCannotBypassCoordinateAndDeltaBounds() {
 		ConfigTest.read(c(), parse("""
 				{"configVersion":3,

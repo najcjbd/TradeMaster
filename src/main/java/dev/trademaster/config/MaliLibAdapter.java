@@ -49,6 +49,8 @@ public class MaliLibAdapter implements IConfigHandler {
 	private static boolean registered = false;
 
 	private final List<IConfigBase> genericOptions = new ArrayList<>();
+	private static final java.util.Map<Object, OptionEntry<?>> OPTION_CACHE = new java.util.HashMap<>();
+	private boolean labelsStale = false;
 
 	private ConfigOptionList optReroll, optDetection, optNonBookDisposal;
 	private ConfigBoolean optReserveCheaper, optDisplayRolls, optDebugLog;
@@ -100,8 +102,16 @@ public class MaliLibAdapter implements IConfigHandler {
 		TradeMasterClient.LOGGER.info("Registered the Trade Master config with maLiLib");
 	}
 
+	/** Called by maLiLib 0.28+ on language change; no @Override so older maLiLib still compiles. */
+	public void onLanguageChanged(String language) {
+		this.labelsStale = true;
+	}
+
 	public Screen screen(Screen parent) {
-		if (this.genericOptions.isEmpty()) buildOptions();
+		if (this.genericOptions.isEmpty() || this.labelsStale) {
+			this.labelsStale = false;
+			buildOptions();
+		}
 		refreshFromModel();
 		ConfigGui gui = new ConfigGui(parent);
 		// GuiConfigsBase ignores the constructor's parent argument from 0.16.3 on;
@@ -129,16 +139,23 @@ public class MaliLibAdapter implements IConfigHandler {
 		@Override public String getDisplayName() { return this.value.displayName(); }
 		@SuppressWarnings("unchecked")
 		@Override public IConfigOptionListEntry cycle(boolean forward) {
-			return new OptionEntry<>((T) this.value.cycle(forward));
+			return option((T) this.value.cycle(forward));
 		}
 		@SuppressWarnings("unchecked")
 		@Override public IConfigOptionListEntry fromString(String text) {
-			return new OptionEntry<>((T) this.value.fromString(text));
+			T next = (T) this.value.fromString(text);
+			return next == null ? this : option(next);
 		}
+		@Override public boolean equals(Object o) {
+			return o instanceof OptionEntry<?> e && this.value == e.value;
+		}
+		@Override public int hashCode() { return this.value.hashCode(); }
 	}
 
+	@SuppressWarnings("unchecked")
 	private static <T extends Enum<T> & OptionListEntry> OptionEntry<T> option(T value) {
-		return new OptionEntry<>(value);
+		return (OptionEntry<T>) OPTION_CACHE.computeIfAbsent(value,
+				ignored -> new OptionEntry<>(value));
 	}
 
 	@SuppressWarnings("unchecked")

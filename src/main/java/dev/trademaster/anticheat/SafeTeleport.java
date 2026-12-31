@@ -91,6 +91,12 @@ public final class SafeTeleport {
 	private enum PushPhase { NONE, INITIAL_WAIT, NEXT_TARGET, APPROACH, PUSH, RETREAT, SYNC, DONE }
 
 	private static @Nullable SafeTeleport active = null;
+	/** 26.3 allows server-side only one position packet per client tick; the fall-reset
+	 * nudge (target -> up -> target) is driven over client ticks instead of raw bursts. */
+	private static @Nullable Vec3 fallResetTarget = null;
+	private static int fallResetStage = 0;
+	private static boolean fallResetPrevNoGravity = false;
+	private static @Nullable ResourceKey<Level> fallResetDimension = null;
 
 	private final LocalPlayer player;
 	private final MovementGuard guard;
@@ -170,7 +176,7 @@ public final class SafeTeleport {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null || mc.level == null || mc.getConnection() == null || active != null
-				|| player.isPassenger()) {
+				|| fallResetTarget != null || player.isPassenger()) {
 			return false;
 		}
 		Vec3 from = player.position();
@@ -231,7 +237,7 @@ public final class SafeTeleport {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null || mc.level == null || mc.getConnection() == null || active != null
-				|| player.isPassenger()) {
+				|| fallResetTarget != null || player.isPassenger()) {
 			return false;
 		}
 		Vec3 from = player.position();
@@ -831,14 +837,92 @@ public final class SafeTeleport {
 		return adjusted;
 	}
 
-	/** Raw position packets used only when no path tick remains (force/finish push-back):
-	 * target, tiny upward nudge (resets server fallDistance), target again. */
+	/** Fall-damage reset used when no path tick remains (force/finish push-back).
+	 * On <26.3 three raw position packets (target, tiny upward nudge, target) are sent;
+	 * 26.3 disconnects on a second position packet in one server tick, so the same
+	 * three positions are instead driven through the vanilla per-tick position send. */
 	private static void sendFallResetPackets(Minecraft mc, Vec3 to) {
 		if (mc == null || mc.getConnection() == null) return;
+		//? if >=26.3 {
+		/*LocalPlayer p = mc.player;
+		if (p == null) return;
+		if (fallResetTarget == null) {
+			fallResetPrevNoGravity = active != null ? active.prevNoGravity : p.isNoGravity();
+		}
+		fallResetTarget = to;
+		fallResetStage = 0;
+		fallResetDimension = mc.level != null ? mc.level.dimension() : null;
+		p.setNoGravity(true);
+		p.setDeltaMovement(Vec3.ZERO);
+		return;*/
+		//?} else {
 		Vec3 up = new Vec3(to.x, to.y + 0.05, to.z);
 		McPackets.sendMovePlayerPos(mc.getConnection(), to.x, to.y, to.z, false, false);
 		McPackets.sendMovePlayerPos(mc.getConnection(), up.x, up.y, up.z, false, false);
 		McPackets.sendMovePlayerPos(mc.getConnection(), to.x, to.y, to.z, false, false);
+		//?}
+	}
+
+	/** Whether a deferred 26.3 fall-reset position sequence is still running. */
+	public static boolean isFallResetPending() {
+		return fallResetTarget != null;
+	}
+
+	/** Advances the 26.3 fall-reset sequence one client tick; true while it owns the
+	 * player position and the pipeline must wait. */
+	public static boolean tickPendingFallReset(Minecraft mc) {
+		//? if >=26.3 {
+		/*if (fallResetTarget == null) return false;
+		LocalPlayer p = mc == null ? null : mc.player;
+		if (p == null || mc.level == null || mc.getConnection() == null) {
+			fallResetTarget = null;
+			fallResetStage = 0;
+			return false;
+		}
+		if (fallResetDimension != null && !mc.level.dimension().equals(fallResetDimension)) {
+			p.setNoGravity(fallResetPrevNoGravity);
+			fallResetTarget = null;
+			fallResetStage = 0;
+			return false;
+		}
+		if (p.isDeadOrDying()) {
+			p.setNoGravity(fallResetPrevNoGravity);
+			fallResetTarget = null;
+			fallResetStage = 0;
+			fallResetDimension = null;
+			return false;
+		}
+		if (mc.isPaused() || mc.gui.screen() != null) return true;
+		if (fallResetStage == 0) {
+			fallResetStage = 1;
+			return true;
+		}
+		if (fallResetStage == 1) {
+			Vec3 up = new Vec3(fallResetTarget.x, fallResetTarget.y + 0.05, fallResetTarget.z);
+			p.setPos(up.x, up.y, up.z);
+			p.setDeltaMovement(Vec3.ZERO);
+			p.fallDistance = 0.0f;
+			p.setOnGround(false);
+			fallResetStage = 2;
+			return true;
+		}
+		if (fallResetStage == 2) {
+			Vec3 dest = fallResetTarget;
+			p.setPos(dest.x, dest.y, dest.z);
+			p.setDeltaMovement(Vec3.ZERO);
+			p.fallDistance = 0.0f;
+			p.setOnGround(false);
+			fallResetStage = 3;
+			return true;
+		}
+		p.setNoGravity(fallResetPrevNoGravity);
+		fallResetTarget = null;
+		fallResetStage = 0;
+		fallResetDimension = null;
+		return false;*/
+		//?} else {
+		return false;
+		//?}
 	}
 
 	private static Vec3 stepHorizontal(Vec3 from, Vec3 to, double maxStep, double y) {
@@ -900,6 +984,13 @@ public final class SafeTeleport {
 			teleport.player.setNoGravity(teleport.prevNoGravity);
 			teleport.entitySnapshots.clear();
 			active = null;
+		}
+		if (fallResetTarget != null) {
+			Minecraft mc = Minecraft.getInstance();
+			if (mc != null && mc.player != null) mc.player.setNoGravity(fallResetPrevNoGravity);
+			fallResetTarget = null;
+			fallResetStage = 0;
+			fallResetDimension = null;
 		}
 	}
 

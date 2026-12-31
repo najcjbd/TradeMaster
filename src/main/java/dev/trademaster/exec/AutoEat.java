@@ -74,6 +74,13 @@ public final class AutoEat {
 		return stage != Stage.IDLE;
 	}
 
+	/** Drops an interrupted-eat undo record (disconnect/teardown): a new session must
+	 * never inherit selection or swap actions from the previous connection. */
+	public static void clearPendingUndo() {
+		pendingUndo = null;
+		ownerUuid = null;
+	}
+
 	public static void reset() {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc == null ? null : mc.player;

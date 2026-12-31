@@ -705,6 +705,10 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 					: McIds.tryParse("minecraft:" + value);
 		}
 
+		protected static boolean knownItem(ResourceLocation id) {
+			return McRegistry.value(McBuiltIn.items(), id) != null;
+		}
+
 		/** The good's result amount: 1..64 (a stack). Deliberately NOT the cost-count
 		 * range: the model caps resultCount at 64, and a larger value makes the good
 		 * unmatchable (a trade can never yield that many). */
@@ -861,8 +865,16 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 			Integer count = parseCount(this.countField.getValue());
 			boolean badItem = (!this.costAField.getValue().isBlank() && itemA == null)
 					|| (!this.costBField.getValue().isBlank() && itemB == null);
-			if (badItem || count == null) {
-				this.errorKey = badItem ? "trademaster.offer.invalid_item" : "trademaster.offer.invalid_count";
+			if (badItem) {
+				this.errorKey = "trademaster.offer.invalid_item";
+				return;
+			}
+			if ((itemA != null && !knownItem(itemA)) || (itemB != null && !knownItem(itemB))) {
+				this.errorKey = "trademaster.offer.unknown_item";
+				return;
+			}
+			if (count == null) {
+				this.errorKey = "trademaster.offer.invalid_count";
 				return;
 			}
 			this.errorKey = null;
@@ -989,6 +1001,10 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 					|| (!this.costBField.getValue().isBlank() && itemB == null);
 			if (badItem) {
 				this.errorKey = "trademaster.offer.invalid_item";
+				return;
+			}
+			if ((itemA != null && !knownItem(itemA)) || (itemB != null && !knownItem(itemB))) {
+				this.errorKey = "trademaster.offer.unknown_item";
 				return;
 			}
 			// name the FIELD that is out of range: the old single "count" message blamed

@@ -43,6 +43,12 @@ public class RunSession {
 	public @Nullable Villager villager = null;
 	public int tries = 0;
 	public @Nullable TradeMatcher.MatchedTrade matchedTrade = null;
+	/** Live room-simulation costs/result for the currently chosen lock purchase (an
+	 * emergency alternative or the live menu offer); null falls back to matchedTrade. */
+	public @Nullable java.util.List<dev.trademaster.matching.OfferCosts.CostSlot> lockRoomCosts = null;
+	public @Nullable net.minecraft.world.item.ItemStack lockRoomResult = null;
+	/** Trade books passed to the namer: matched books plus an emergency-bought book. */
+	public @Nullable TradeMatcher.MatchedTrade namingTrade = null;
 	/** Whether the current match's unproven purchase was already vouched: a second
 	 * voucher (e.g. a forced stop after a lock failure) would double the expected
 	 * produced count and make the depositor take the player's own copies. */

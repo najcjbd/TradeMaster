@@ -317,6 +317,6 @@
   "trademaster.settings.safeTp.comment": "Move the client and server together in small (<=0.25 block) steps instead of one raw teleport packet. Turn off only if you want the old fast/raw teleport; it may be flagged by anti-cheat.",
   "trademaster.settings.dispenserPos.comment": "Optional working dispenser position; the summon gate verifies a minecart inside it before summoning. Leave empty to skip the cart check.",
   "trademaster.message.dispenser_no_cart_stop": "Dispenser still has no minecart after 5 checks; stopping. Fix the refill (clone/hopper) command and start again.",
-  "trademaster.message.pushback_in_progress": "Finishing an entity push-back; try starting again in a moment",
+  "trademaster.message.pushback_in_progress": "Finishing entity push-back / position sync; try starting again in a moment",
   "trademaster.message.player_riding": "Player is riding a vehicle; dismount before starting"
 }
