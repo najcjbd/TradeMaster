@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -106,6 +107,32 @@ public class AutoEatClientGameTest implements FabricClientGameTest {
 				assertServerState(world, 2, Map.of(
 						2, new ItemStack(Items.STICK, 5),
 						6, new ItemStack(Items.GOLDEN_CARROT, 1)));
+
+				// 6. A screen opened before use waits without eating, then finishes after it closes.
+				Map<Integer, ItemStack> screenInventory = Map.of(
+						0, new ItemStack(Items.STICK, 5),
+						9, new ItemStack(Items.GOLDEN_CARROT, 2));
+				prepareWorld(context, world, screenInventory, 0, 9, Items.GOLDEN_CARROT);
+				context.runOnClient(mc -> {
+					if (!AutoEat.maybeStart(mc)) throw new AssertionError("screen-wait auto-eat did not start");
+					mc.gui.setScreen(new InventoryScreen(mc.player));
+				});
+				context.waitTicks(20);
+				context.runOnClient(mc -> {
+					if (!AutoEat.isActive()) throw new AssertionError("auto-eat finished while screen open");
+					if (mc.player.getFoodData().getFoodLevel() > 4) {
+						throw new AssertionError("auto-eat ate while screen open");
+					}
+					mc.gui.setScreen(null);
+				});
+				context.waitFor(mc -> !AutoEat.isActive(), 300);
+				context.waitTicks(10);
+				assertClientState(context, 0, Map.of(
+						0, new ItemStack(Items.STICK, 5),
+						9, new ItemStack(Items.GOLDEN_CARROT, 1)));
+				assertServerState(world, 0, Map.of(
+						0, new ItemStack(Items.STICK, 5),
+						9, new ItemStack(Items.GOLDEN_CARROT, 1)));
 
 				System.out.println("[TM-GAMETEST] auto-eat selects best food and restores hotbar ok");
 			} finally {
