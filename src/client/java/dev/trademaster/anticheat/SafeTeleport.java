@@ -276,7 +276,13 @@ public final class SafeTeleport {
 		path.add(from);
 		path.add(to);
 		path = appendFallResetTail(mc, player, path, to);
-		List<EntitySnapshot> snapshots = snapshotEntities(mc, player, path);
+		// The single move packet sweeps the straight segment, not just its endpoints:
+		// sample it so entities crossed mid-jump are captured for restore/push-back too.
+		List<Vec3> snapshotPath = new ArrayList<>();
+		snapshotPath.add(from);
+		addSegment(snapshotPath, from, to);
+		for (int i = 2; i < path.size(); i++) snapshotPath.add(path.get(i));
+		List<EntitySnapshot> snapshots = snapshotEntities(mc, player, snapshotPath);
 		active = new SafeTeleport(player, guard, path, after, snapshots, isRemoteServer(mc),
 				mc.level.dimension());
 		guard.permitTp(from);

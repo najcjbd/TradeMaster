@@ -317,5 +317,6 @@
   "trademaster.settings.safeTp.comment": "客户端与服务器一起以 ≤0.25 格的小步移动，而不是单个原始传送包。只有想用旧的快速原始传送时才关闭；它可能被反作弊标记。",
   "trademaster.settings.dispenserPos.comment": "可选的工作发射器坐标；召唤闸门会打开它检查矿车。留空则跳过矿车校验。",
   "trademaster.message.dispenser_no_cart_stop": "发射器连续 5 次检查都没有矿车；已停止。请修复补车（克隆/漏斗）命令后重新启动。",
+  "trademaster.message.pushback_in_progress": "正在将碰到的实体推回原位，请稍后再启动",
   "trademaster.message.player_riding": "玩家正在骑乘载具，请先下车再启动"
 }

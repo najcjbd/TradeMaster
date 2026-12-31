@@ -313,6 +313,11 @@ public final class RerollController {
 			return false;
 		}
 		if (player == null || mc.level == null) return false;
+		if (dev.trademaster.anticheat.SafeTeleport.isAbortPushbackActive()) {
+			chat(Component.translatable("trademaster.message.pushback_in_progress")
+					.withStyle(ChatFormatting.RED));
+			return false;
+		}
 		// maLiLib's own config screen only pushes its edits to the model on CLOSE:
 		// starting now would snapshot the pre-edit values, so refuse and say why.
 		// This must run before the missing-position check: the model may still hold
@@ -1799,7 +1804,7 @@ public final class RerollController {
 			boolean hasRoom = Preconditions.hasFreeSlot(player);
 			if (!hasRoom && s.matchedTrade != null) {
 				hasRoom = Preconditions.hasRoomForLock(player,
-						s.matchedTrade.purchase().costs(), s.matchedTrade.purchase().result());
+						s.matchedTrade.purchase().chargedCosts(), s.matchedTrade.purchase().result());
 			}
 			if (!hasRoom || depositor != null) {
 				if (depositor == null) {
@@ -1833,7 +1838,7 @@ public final class RerollController {
 				}
 				boolean roomNow = Preconditions.hasFreeSlot(player)
 						|| (s.matchedTrade != null && Preconditions.hasRoomForLock(player,
-								s.matchedTrade.purchase().costs(), s.matchedTrade.purchase().result()));
+								s.matchedTrade.purchase().chargedCosts(), s.matchedTrade.purchase().result()));
 				if (!roomNow) {
 					// no room for the book the lock purchase would yield: it would
 					// be dropped on the ground (possibly into the void). Stop before
@@ -2330,16 +2335,37 @@ public final class RerollController {
 
 	/** Ids of a bought book that its OWN purchase fulfils: an enabled enchantment target
 	 * whose configured level the bought part meets. */
-	static List<Identifier> fulfilledTargetIds(TradeMatcher.MatchedTrade bought) {
-		List<Identifier> ids = new ArrayList<>();
+	static List<TradeMatcher.MatchPart> fulfilledParts(TradeMatcher.MatchedTrade bought) {
+		List<TradeMatcher.MatchPart> parts = new ArrayList<>();
 		for (TradeMatcher.MatchedBook book : bought.books()) {
 			for (TradeMatcher.MatchPart part : book.parts()) {
-				if (ids.contains(part.id())) continue;
-				EnchantmentTarget target = TradeMasterConfig.INSTANCE.enchantments.get(part.id());
-				if (target != null && target.enabled() && part.level() >= target.level()) {
-					ids.add(part.id());
+				boolean seen = false;
+				for (TradeMatcher.MatchPart prev : parts) {
+					if (prev.id().equals(part.id())) { seen = true; break; }
+				}
+				if (seen) continue;
+				if (part.level() == 0) {
+					GoodSpec good = TradeMasterConfig.INSTANCE.goodFor(part.id());
+					if (good != null && good.enabled()
+							&& book.result().getCount() >= good.resultCount()
+							&& good.matches(book.result())) {
+						parts.add(part);
+					}
+				} else {
+					EnchantmentTarget target = TradeMasterConfig.INSTANCE.enchantments.get(part.id());
+					if (target != null && target.enabled() && part.level() >= target.level()) {
+						parts.add(part);
+					}
 				}
 			}
+		}
+		return parts;
+	}
+
+	static List<Identifier> fulfilledTargetIds(TradeMatcher.MatchedTrade bought) {
+		List<Identifier> ids = new ArrayList<>();
+		for (TradeMatcher.MatchPart part : fulfilledParts(bought)) {
+			if (!ids.contains(part.id())) ids.add(part.id());
 		}
 		return ids;
 	}
@@ -2444,8 +2470,8 @@ public final class RerollController {
 				changed |= disableLockedRow(lockConfig, part.id(), part.level() == 0);
 			}
 			if (bought != null && bought != s.matchedTrade) {
-				for (Identifier id : fulfilledTargetIds(bought)) {
-					changed |= disableLockedRow(lockConfig, id, false);
+				for (TradeMatcher.MatchPart part : fulfilledParts(bought)) {
+					changed |= disableLockedRow(lockConfig, part.id(), part.level() == 0);
 				}
 			}
 			if (changed) lockConfig.save();
@@ -3404,14 +3430,14 @@ public final class RerollController {
 	}
 
 	/** Whether the pending purchase no longer fits the budget tryMatch admitted it
-	 * with. A combo admitted via its recorded need is measured against that record
-	 * alone; otherwise each part of the purchased book contributes its hunt mark-1
-	 * (when marked) or its live configured max price, capped at 64 like admission. */
+	 * with: each part contributes its hunt mark-1 (when marked) or its live configured
+	 * max price, capped at 64 like admission, and a recorded combo ratchet must also
+	 * still be strictly cheaper than the last paid combo price. */
 	private static boolean priceOutOfAdmissionBudget(TradeMatcher.MatchedTrade trade) {
 		TradeMatcher.MatchedBook purchase = trade.purchase();
 		if (purchase.parts().size() >= 2) {
 			Integer comboMark = comboHuntPrices.get(TradeMatcher.comboKey(purchase.parts()));
-			if (comboMark != null) return purchase.price() >= comboMark;
+			if (comboMark != null && purchase.price() >= comboMark) return true;
 		}
 		int budget = 0;
 		for (TradeMatcher.MatchPart part : purchase.parts()) {
@@ -3529,15 +3555,20 @@ public final class RerollController {
 			if (skipPreview.test(i)) continue;
 			MerchantOffer offer = offers.get(i);
 			if (offer.isOutOfStock()) continue;
-			if (!offer.getResult().is(Items.ENCHANTED_BOOK)) continue;
-			// a book whose enchantments have no registry keys cannot be fingerprinted
-			var altEnchantments = net.minecraft.world.item.enchantment.EnchantmentHelper
-					.getEnchantmentsForCrafting(offer.getResult());
-			boolean allKeyed = !altEnchantments.isEmpty();
-			for (var holder : altEnchantments.keySet()) {
-				if (holder.unwrapKey().isEmpty()) { allKeyed = false; break; }
+			if (offer.getResult().is(Items.ENCHANTED_BOOK)) {
+				// a book whose enchantments have no registry keys cannot be fingerprinted
+				var altEnchantments = net.minecraft.world.item.enchantment.EnchantmentHelper
+						.getEnchantmentsForCrafting(offer.getResult());
+				boolean allKeyed = !altEnchantments.isEmpty();
+				for (var holder : altEnchantments.keySet()) {
+					if (holder.unwrapKey().isEmpty()) { allKeyed = false; break; }
+				}
+				if (!allKeyed) continue;
+			} else if (goodPartForOffer(offer) == null) {
+				// non-book alternatives are usable only when a configured good
+				// identifies the result (so it can be fingerprinted and disposed)
+				continue;
 			}
-			if (!allKeyed) continue;
 			int price = TradeMatcher.offerPrice(offer);
 			if (price >= bestPrice) continue;
 			if (!Preconditions.checkLockMaterials(player, offer)) continue;
@@ -3547,32 +3578,48 @@ public final class RerollController {
 		return bestSlot;
 	}
 
-	/** Fingerprint of one offer, for buying a book that is NOT the matched one: the
-	 * executor then verifies the slot against the very offer it was chosen from. A
-	 * matched-trade fingerprint would fail the first stage, drift, and free-reroll
-	 * into matching the same unaffordable book again — the old livelock. */
+	/** The configured good that identifies a non-book offer's result, or null. */
+	private static TradeMatcher.@Nullable MatchPart goodPartForOffer(MerchantOffer offer) {
+		var result = offer.getResult();
+		if (result.isEmpty() || result.is(Items.ENCHANTED_BOOK)) return null;
+		Identifier resultItem = BuiltInRegistries.ITEM.getKey(result.getItem());
+		if (resultItem == null) return null;
+		GoodSpec best = null;
+		for (GoodSpec candidate : TradeMasterConfig.INSTANCE.goodsForResult(resultItem)) {
+			if (candidate == null || result.getCount() < candidate.resultCount()) continue;
+			if (!candidate.matches(result)) continue;
+			if (best == null || candidate.filterSpecificity() > best.filterSpecificity()) best = candidate;
+		}
+		return best == null ? null : new TradeMatcher.MatchPart(best.id(), 0);
+	}
+
 	private static TradeMatcher.MatchedBook bookFingerprint(MerchantOffer offer, int slot) {
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		java.util.ArrayList<TradeMatcher.MatchPart> qualifying = new java.util.ArrayList<>();
 		java.util.ArrayList<TradeMatcher.MatchPart> all = new java.util.ArrayList<>();
-		var enchantments = EnchantmentHelper.getEnchantmentsForCrafting(offer.getResult());
-		for (var entry : enchantments.entrySet()) {
-			Identifier id = entry.getKey().unwrapKey().map(k -> k.identifier()).orElse(null);
-			if (id == null) continue;
-			TradeMatcher.MatchPart part = new TradeMatcher.MatchPart(id, entry.getIntValue());
-			all.add(part);
-			// parts mirror tryMatch's qualifying set: only configured enabled matchable
-			// targets whose level is met; unconfigured extras stay in bookEnchantments
-			EnchantmentTarget target = config.enchantments.get(id);
-			if (target != null && target.enabled() && part.level() >= target.level()
-					&& TradeMatcher.targetMatchable(target)) {
-				qualifying.add(part);
+		if (offer.getResult().is(Items.ENCHANTED_BOOK)) {
+			var enchantments = EnchantmentHelper.getEnchantmentsForCrafting(offer.getResult());
+			for (var entry : enchantments.entrySet()) {
+				Identifier id = entry.getKey().unwrapKey().map(k -> k.identifier()).orElse(null);
+				if (id == null) continue;
+				TradeMatcher.MatchPart part = new TradeMatcher.MatchPart(id, entry.getIntValue());
+				all.add(part);
+				// parts mirror tryMatch's qualifying set: only configured enabled matchable
+				// targets whose level is met; unconfigured extras stay in bookEnchantments
+				EnchantmentTarget target = config.enchantments.get(id);
+				if (target != null && target.enabled() && part.level() >= target.level()
+						&& TradeMatcher.targetMatchable(target)) {
+					qualifying.add(part);
+				}
 			}
+		} else {
+			TradeMatcher.MatchPart goodPart = goodPartForOffer(offer);
+			if (goodPart != null) qualifying.add(goodPart);
 		}
 		return new TradeMatcher.MatchedBook(List.copyOf(qualifying), List.copyOf(all),
 				TradeMatcher.offerPrice(offer), slot,
 				TradeMatcher.MatchedBook.fingerprintCosts(OfferCosts.slots(offer)),
-				offer.getResult().copy());
+				offer.getResult().copy(), OfferCosts.chargedCostSlots(offer));
 	}
 
 	/** One book's matched parts joined with "+" (vanilla fullname per part). */

@@ -42,7 +42,7 @@ public class LockTradeExecutor {
 	private int confirmTicks = 0;
 	private boolean drifted = false;
 	private boolean uncertain = false;
-	/** The raw click produced no server result at all: the server refused/ignored it. */
+	/** The pre-click cursor check found a carried item: no click was sent. */
 	private boolean refused = false;
 	/** The slot previews a still-locked future trade (nothing can be bought there). */
 	private boolean preview = false;
@@ -211,9 +211,10 @@ public class LockTradeExecutor {
 				ItemStack carried = this.menu.getCarried();
 				if (carried.isEmpty()) {
 					if (++this.pickupWaitTicks > PICKUP_WAIT_TICKS) {
-						// no server-visible result ever arrived: the click did not buy anything
-						// on this menu, so let the controller treat it as a clean rejection
-						this.refused = true;
+						// The pickup click is already on the wire: a lagging server may still
+						// apply it, so an empty cursor is NOT proof of refusal. Stay unknown
+						// instead of retrying the slot and buying a SECOND copy.
+						this.uncertain = true;
 						return Result.FAILED;
 					}
 					return Result.RUNNING;

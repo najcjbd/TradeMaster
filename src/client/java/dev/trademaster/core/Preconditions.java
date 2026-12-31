@@ -279,26 +279,61 @@ public final class Preconditions {
 		return tradeFitsFullInventory(player, OfferCosts.chargedCostSlots(offer), offer.getResult());
 	}
 
-	public static boolean hasRoomForLock(LocalPlayer player, List<ItemStack> costStacks,
+	public static boolean hasRoomForLock(LocalPlayer player, List<OfferCosts.CostSlot> costs,
 			@Nullable ItemStack result) {
 		if (hasFreeSlot(player)) return true;
-		List<OfferCosts.CostSlot> slots = new ArrayList<>(costStacks.size());
-		for (ItemStack cost : costStacks) slots.add(new OfferCosts.CostSlot(cost, null));
-		return tradeFitsFullInventory(player, slots, result);
+		return tradeFitsFullInventory(player, costs, result);
 	}
 
 	private static boolean tradeFitsFullInventory(LocalPlayer player,
 			List<OfferCosts.CostSlot> costs, @Nullable ItemStack result) {
 		if (result == null || result.isEmpty()) return true;
+		List<ItemStack> inv = copyMainInventory(player);
+		ItemStack[] payments = fillPaymentSlots(inv, costs);
+		// taking the result consumes each payment slot's required amount
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
+		for (int slot = 0; slot < costs.size() && slot < payments.length; slot++) {
+			OfferCosts.CostSlot cost = costs.get(slot);
+			if (cost == null || cost.stack() == null || cost.stack().isEmpty()) continue;
+			Identifier id = BuiltInRegistries.ITEM.getKey(cost.stack().getItem());
+			if (config.isAirItem(id)) continue;
+			ItemStack payment = payments[slot];
+			int need = cost.stack().getCount();
+			if (payment.isEmpty() || payment.getCount() < need) return false;
+			payment.shrink(need);
+			if (payment.isEmpty()) payments[slot] = ItemStack.EMPTY;
+		}
+		// close-time order: carried result first, then leftovers returned from the
+		// payment slots; any drop means the full inventory is not actually safe. The
+		// offhand can absorb a partial matching stack (Inventory.getSlotWithRemainingSpace
+		// checks selected hotbar, then offhand, before the main slots), even though an
+		// EMPTY offhand is never used for returns (getFreeSlot scans the 36 main slots).
+		ItemStack offhand = player.getOffhandItem().copy();
+		if (!placeIntoInventory(inv, offhand, result.copy())) return false;
+		for (ItemStack leftover : payments) {
+			if (!leftover.isEmpty() && !placeIntoInventory(inv, offhand, leftover.copy())) return false;
+		}
+		return true;
+	}
+
+	/** Copies the 36-slot main inventory that the merchant menu's payment auto-fill scans
+	 * (menu slots 3..38: main 9..35 then hotbar 0..8). */
+	private static List<ItemStack> copyMainInventory(LocalPlayer player) {
 		List<ItemStack> inv = new ArrayList<>(36);
 		for (int i = 0; i < 36; i++) inv.add(player.getInventory().getItem(i).copy());
-		ItemStack[] payments = new ItemStack[]{ItemStack.EMPTY, ItemStack.EMPTY};
-		// MerchantMenu.moveFromInventoryToPaymentSlot scans menu slots 3..38: main
-		// inventory (inventory 9..35) first, then hotbar (0..8), emptying whole stacks
-		// until the payment slot is full or no matching stack remains
-		for (int slot = 0; slot < 2; slot++) {
-			if (slot >= costs.size()) break;
+		return inv;
+	}
+
+	/** Simulates vanilla MerchantMenu.moveFromInventoryToPaymentSlot for each cost slot:
+	 * whole stacks move, accepted by the live ItemCost predicate, until the payment slot
+	 * reaches that stack's max size. The inventory copy is mutated so later slots see
+	 * what earlier fills left behind. */
+	private static ItemStack[] fillPaymentSlots(List<ItemStack> inv, List<OfferCosts.CostSlot> costs) {
+		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
+		int count = Math.max(2, costs.size());
+		ItemStack[] payments = new ItemStack[count];
+		java.util.Arrays.fill(payments, ItemStack.EMPTY);
+		for (int slot = 0; slot < costs.size(); slot++) {
 			OfferCosts.CostSlot cost = costs.get(slot);
 			if (cost == null || cost.stack() == null || cost.stack().isEmpty()) continue;
 			Identifier id = BuiltInRegistries.ITEM.getKey(cost.stack().getItem());
@@ -329,29 +364,10 @@ public final class Preconditions {
 			}
 			payments[slot] = payment;
 		}
-		// taking the result consumes each payment slot's required amount
-		for (int slot = 0; slot < 2; slot++) {
-			if (slot >= costs.size()) continue;
-			ItemStack costStack = costs.get(slot).stack();
-			if (costStack == null || costStack.isEmpty()) continue;
-			Identifier id = BuiltInRegistries.ITEM.getKey(costStack.getItem());
-			if (config.isAirItem(id)) continue;
-			ItemStack payment = payments[slot];
-			int need = costStack.getCount();
-			if (payment.isEmpty() || payment.getCount() < need) return false;
-			payment.shrink(need);
-			if (payment.isEmpty()) payments[slot] = ItemStack.EMPTY;
-		}
-		// close-time order: carried result first, then leftovers returned from the two
-		// payment slots; any drop means the full inventory is not actually safe
-		if (!placeIntoInventory(inv, result.copy())) return false;
-		for (ItemStack leftover : payments) {
-			if (!leftover.isEmpty() && !placeIntoInventory(inv, leftover.copy())) return false;
-		}
-		return true;
+		return payments;
 	}
 
-	private static boolean placeIntoInventory(List<ItemStack> inv, ItemStack stack) {
+	private static boolean placeIntoInventory(List<ItemStack> inv, ItemStack offhand, ItemStack stack) {
 		ItemStack remaining = stack;
 		for (int i = 0; i < inv.size() && !remaining.isEmpty(); i++) {
 			ItemStack slot = inv.get(i);
@@ -361,6 +377,15 @@ public final class Preconditions {
 			int move = Math.min(room, remaining.getCount());
 			slot.grow(move);
 			remaining.shrink(move);
+		}
+		if (!remaining.isEmpty() && offhand != null && !offhand.isEmpty()
+				&& sameKind(offhand, remaining)) {
+			int room = offhand.getMaxStackSize() - offhand.getCount();
+			if (room > 0) {
+				int move = Math.min(room, remaining.getCount());
+				offhand.grow(move);
+				remaining.shrink(move);
+			}
 		}
 		for (int i = 0; i < inv.size() && !remaining.isEmpty(); i++) {
 			ItemStack slot = inv.get(i);
@@ -404,42 +429,33 @@ public final class Preconditions {
 
 	private static @Nullable Component shortfallSlots(LocalPlayer player, List<OfferCosts.CostSlot> costs) {
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
-		List<OfferCosts.CostSlot> pending = new ArrayList<>();
+		boolean any = false;
 		for (OfferCosts.CostSlot cost : costs) {
 			if (cost == null || cost.stack() == null || cost.stack().isEmpty()) continue;
 			Identifier id = BuiltInRegistries.ITEM.getKey(cost.stack().getItem());
 			if (config.isAirItem(id)) continue;
-			pending.add(cost);
+			any = true;
+			break;
 		}
-		if (pending.isEmpty()) return null;
-		int[] need = new int[pending.size()];
-		for (int slot = 0; slot < pending.size(); slot++) need[slot] = pending.get(slot).stack().getCount();
-		// a stack may satisfy only as much as it holds: without tracking what is left,
-		// one stack would cover several cost slots and the check would pass on items the
-		// player does not have (the server then rejects the purchase)
-		int[] remaining = new int[36];
-		for (int i = 0; i < 36; i++) {
-			ItemStack stack = player.getInventory().getItem(i);
-			remaining[i] = stack.isEmpty() ? 0 : stack.getCount();
-		}
-		for (int i = 0; i < 36; i++) {
-			ItemStack stack = player.getInventory().getItem(i);
-			if (stack.isEmpty()) continue;
-			for (int slot = 0; slot < pending.size(); slot++) {
-				if (need[slot] <= 0 || remaining[i] <= 0) continue;
-				if (pending.get(slot).accepts(stack)) {
-					int take = Math.min(need[slot], remaining[i]);
-					need[slot] -= take;
-					remaining[i] -= take;
-				}
-			}
-		}
-		for (int slot = 0; slot < pending.size(); slot++) {
-			if (need[slot] > 0) {
-				ItemStack wanted = pending.get(slot).stack();
+		if (!any) return null;
+		// Simulate the merchant's payment auto-fill: the server fills payment slot 0 from
+		// whole stacks before looking at slot 1, only merges component-identical stacks,
+		// and caps each slot at the stack's max size. Aggregate inventory matching would
+		// pass trades the server can never satisfy (same-item dual-slot costs, renamed
+		// variants in one slot, a >max count split across stacks).
+		List<ItemStack> inv = copyMainInventory(player);
+		ItemStack[] payments = fillPaymentSlots(inv, costs);
+		for (int slot = 0; slot < costs.size(); slot++) {
+			OfferCosts.CostSlot cost = costs.get(slot);
+			if (cost == null || cost.stack() == null || cost.stack().isEmpty()) continue;
+			ItemStack wanted = cost.stack();
+			Identifier id = BuiltInRegistries.ITEM.getKey(wanted.getItem());
+			if (config.isAirItem(id)) continue;
+			int need = wanted.getCount();
+			int have = slot < payments.length ? payments[slot].getCount() : 0;
+			if (have < need) {
 				return Component.translatable("trademaster.message.material_short_item",
-						itemName(wanted.getItem()), wanted.getCount(),
-						wanted.getCount() - need[slot]);
+						itemName(wanted.getItem()), need, have);
 			}
 		}
 		return null;

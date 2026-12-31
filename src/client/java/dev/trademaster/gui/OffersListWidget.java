@@ -405,7 +405,7 @@ public class OffersListWidget extends AbstractSelectionList<OffersListWidget.Row
 
 		protected static @Nullable Identifier parseItem(String text) {
 			if (text == null || text.isBlank()) return null;
-			String value = text.trim();
+			String value = text.trim().toLowerCase(java.util.Locale.ROOT);
 			// a namespaceless "book" means minecraft:book, like everywhere else
 			return value.indexOf(':') >= 0
 					? Identifier.tryParse(value)

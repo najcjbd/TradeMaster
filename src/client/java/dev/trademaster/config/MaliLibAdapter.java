@@ -568,7 +568,9 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		}
 		BlockPos parsed = parsePos(text, false, false);
 		if (parsed != null
-				&& Math.abs(parsed.getX()) <= 64 && Math.abs(parsed.getY()) <= 64 && Math.abs(parsed.getZ()) <= 64) {
+				&& parsed.getX() >= -64 && parsed.getX() <= 64
+				&& parsed.getY() >= -64 && parsed.getY() <= 64
+				&& parsed.getZ() >= -64 && parsed.getZ() <= 64) {
 			setter.accept(parsed);
 		} else if (current == null) {
 			setter.accept(null);
@@ -696,25 +698,29 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 		if (parts.length != 3) return null;
 		Minecraft client = Minecraft.getInstance();
 		BlockPos base = client.player != null ? client.player.blockPosition() : null;
-		int[] coords = new int[3];
+		long[] coords = new long[3];
 		for (int i = 0; i < 3; i++) {
 			String part = parts[i].trim();
 			try {
 				if (part.startsWith("~")) {
 					if (!allowRelative || base == null) return null;
-					int offset = part.length() == 1 ? 0 : Integer.parseInt(part.substring(1));
-					coords[i] = i == 0 ? base.getX() + offset : i == 1 ? base.getY() + offset : base.getZ() + offset;
+					long offset = part.length() == 1 ? 0 : Long.parseLong(part.substring(1));
+					coords[i] = (i == 0 ? base.getX() : i == 1 ? base.getY() : base.getZ()) + offset;
 				} else {
-					coords[i] = Integer.parseInt(part);
+					coords[i] = Long.parseLong(part);
 				}
 			} catch (NumberFormatException e) {
 				return null;
 			}
 		}
+		if (coords[0] < Integer.MIN_VALUE || coords[0] > Integer.MAX_VALUE
+				|| coords[1] < Integer.MIN_VALUE || coords[1] > Integer.MAX_VALUE
+				|| coords[2] < Integer.MIN_VALUE || coords[2] > Integer.MAX_VALUE) return null;
 		if (worldBounds) {
 			// world bounds: anything past the border or the build height is a typo
 			// and would send the rig to unreachable coordinates
-			if (Math.abs(coords[0]) > 30_000_000 || Math.abs(coords[2]) > 30_000_000) return null;
+			if (coords[0] < -30_000_000L || coords[0] > 30_000_000L
+					|| coords[2] < -30_000_000L || coords[2] > 30_000_000L) return null;
 			int minY;
 			int height;
 			if (client.level != null) {
@@ -723,13 +729,12 @@ public class MaliLibAdapter implements IConfigHandler, IKeybindProvider, Supplie
 			} else {
 				// main-menu config editing: no dimension to ask, fall back to the
 				// union of all vanilla dimensions instead of skipping the check
-				// (skipping would accept y values no dimension can hold)
 				minY = -2048;
 				height = 4096;
 			}
-			if (coords[1] < minY || coords[1] >= minY + height) return null;
+			if (coords[1] < minY || coords[1] >= (long) minY + height) return null;
 		}
-		return new BlockPos(coords[0], coords[1], coords[2]);
+		return new BlockPos((int) coords[0], (int) coords[1], (int) coords[2]);
 	}
 
 	public static JsonObject writeHotkeys() {

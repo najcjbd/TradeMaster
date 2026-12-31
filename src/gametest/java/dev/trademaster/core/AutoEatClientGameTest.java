@@ -134,6 +134,53 @@ public class AutoEatClientGameTest implements FabricClientGameTest {
 						0, new ItemStack(Items.STICK, 5),
 						9, new ItemStack(Items.GOLDEN_CARROT, 1)));
 
+		// 7. Resetting (death/disconnect/stop) while a main-inventory swap is active
+				// must still restore the layout through the deferred undo.
+				Map<Integer, ItemStack> interrupted = Map.of(
+						0, new ItemStack(Items.STICK, 5),
+						9, new ItemStack(Items.GOLDEN_CARROT, 2));
+				prepareWorld(context, world, interrupted, 0, 9, Items.GOLDEN_CARROT);
+				context.runOnClient(mc -> {
+					if (!AutoEat.maybeStart(mc)) throw new AssertionError("interrupted auto-eat did not start");
+				});
+				context.waitFor(mc -> mc.player != null
+						&& mc.player.getInventory().getItem(0).is(Items.GOLDEN_CARROT)
+						&& mc.player.getInventory().getItem(9).is(Items.STICK), 200);
+				context.runOnClient(mc -> AutoEat.reset());
+				context.waitFor(mc -> {
+					LocalPlayer p = mc.player;
+					if (p == null) return false;
+					ItemStack s0 = p.getInventory().getItem(0);
+					ItemStack s9 = p.getInventory().getItem(9);
+					return s0.is(Items.STICK) && s0.getCount() == 5
+							&& s9.is(Items.GOLDEN_CARROT)
+							&& s9.getCount() >= 1 && s9.getCount() <= 2;
+				}, 200);
+				context.waitTicks(10);
+				context.runOnClient(mc -> {
+					LocalPlayer p = mc.player;
+					if (p == null) throw new AssertionError("player gone after reset undo");
+					if (p.getInventory().getSelectedSlot() != 0) {
+						throw new AssertionError("selection not restored after reset");
+					}
+					if (p.isUsingItem() || mc.options.keyUse.isDown()) {
+						throw new AssertionError("reset left use active");
+					}
+				});
+				world.getServer().computeOnServer(server -> {
+					ServerPlayer p = server.getPlayerList().getPlayers().get(0);
+					ItemStack s0 = p.getInventory().getItem(0);
+					ItemStack s9 = p.getInventory().getItem(9);
+					if (!s0.is(Items.STICK) || s0.getCount() != 5
+							|| !s9.is(Items.GOLDEN_CARROT)
+							|| s9.getCount() < 1 || s9.getCount() > 2) {
+						throw new AssertionError("server layout not restored after reset: "
+								+ s0 + " / " + s9);
+					}
+					return true;
+				});
+				System.out.println("[TM-GAMETEST] auto-eat reset restores layout ok");
+
 				System.out.println("[TM-GAMETEST] auto-eat selects best food and restores hotbar ok");
 			} finally {
 				context.runOnClient(mc -> {
