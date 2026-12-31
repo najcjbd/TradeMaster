@@ -330,6 +330,14 @@ public final class SafeTeleport {
 		// exactly this position to the server next tick, keeping its last-sent bookkeeping,
 		// rotation and onGround handling intact. Never claim onGround here: the real landing
 		// is reported by the client's own physics on the settle tick.
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level != null) {
+			// Capture entities that walked into the already-validated path after it was
+			// planned, before this step can push them.
+			snapshotEntitiesAt(mc, teleport.player, teleport.player.position(),
+					teleport.entitySnapshots);
+			snapshotEntitiesAt(mc, teleport.player, next, teleport.entitySnapshots);
+		}
 		teleport.player.setPos(next.x, next.y, next.z);
 		teleport.player.setDeltaMovement(Vec3.ZERO);
 		teleport.player.fallDistance = 0.0f;
@@ -824,17 +832,31 @@ public final class SafeTeleport {
 		if (mc.level == null) return snapshots;
 		Set<Integer> seen = new HashSet<>();
 		for (Vec3 point : path) {
-			AABB box = player.getBoundingBox().move(
-					point.x - player.getX(), point.y - player.getY(), point.z - player.getZ())
-					.inflate(0.05);
-			for (Entity entity : mc.level.getEntitiesOfClass(Entity.class, box,
-					e -> isTouchRestorable(player, e))) {
-				if (!seen.add(entity.getId())) continue;
-				snapshots.add(new EntitySnapshot(entity.getId(), entity.position(),
-						entity.getDeltaMovement()));
-			}
+			snapshotEntitiesAt(mc, player, point, snapshots, seen);
 		}
 		return snapshots;
+	}
+
+	private static void snapshotEntitiesAt(Minecraft mc, LocalPlayer player, Vec3 point,
+			List<EntitySnapshot> snapshots) {
+		if (mc.level == null) return;
+		Set<Integer> seen = new HashSet<>();
+		for (EntitySnapshot snapshot : snapshots) seen.add(snapshot.id());
+		snapshotEntitiesAt(mc, player, point, snapshots, seen);
+	}
+
+	private static void snapshotEntitiesAt(Minecraft mc, LocalPlayer player, Vec3 point,
+			List<EntitySnapshot> snapshots, Set<Integer> seen) {
+		if (mc.level == null) return;
+		AABB box = player.getBoundingBox().move(
+				point.x - player.getX(), point.y - player.getY(), point.z - player.getZ())
+				.inflate(0.05);
+		for (Entity entity : mc.level.getEntitiesOfClass(Entity.class, box,
+				e -> isTouchRestorable(player, e))) {
+			if (!seen.add(entity.getId())) continue;
+			snapshots.add(new EntitySnapshot(entity.getId(), entity.position(),
+					entity.getDeltaMovement()));
+		}
 	}
 
 	/** Pushable entities the player must keep clearance from on an entity-avoiding path. */
