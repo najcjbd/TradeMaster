@@ -971,6 +971,10 @@ public final class RerollController {
 		// hunt overrides (locked vouchers and named-villager deduction return)
 		if (TradeMasterConfig.INSTANCE.huntCheaper) {
 			s.matcher.resyncTargets(s.lockedIds);
+			if (s.matcher.isEmpty() && !finalizingRun()) {
+				stopAllDone();
+				return;
+			}
 		}
 		// the precheck walks the whole inventory and builds four collections: it only
 		// needs to run periodically, not on every tick of the PRECHECK phase
@@ -2058,6 +2062,12 @@ public final class RerollController {
 				// close and run the disposer (the pre-check now uses lockRoomCosts, so
 				// a failed deposit rechecks this exact offer and stops cleanly).
 				closeMerchantMenuIfOpen(client);
+				if (player.containerMenu instanceof MerchantMenu) {
+					// the cursor stack cannot be returned while the inventory is full:
+					// never start a disposer with the merchant menu still open
+					stop(McText.translatable("trademaster.message.cursor_full"), ChatFormatting.RED);
+					return;
+				}
 				lockSlotPrepared = false;
 				lockInteracted = false;
 				if (depositor == null) depositor = createBookDisposal();
@@ -2376,7 +2386,7 @@ public final class RerollController {
 				if (seen) continue;
 				if (part.level() == 0) {
 					GoodSpec good = TradeMasterConfig.INSTANCE.goodFor(part.id());
-					if (good != null && good.enabled()
+					if (good != null && good.enabled() && TradeMatcher.goodMatchable(good)
 							&& book.result().getCount() >= good.resultCount()
 							&& good.matches(book.result())) {
 						parts.add(part);
@@ -2546,11 +2556,18 @@ public final class RerollController {
 		if (actual == null || actual == matched) return matched;
 		java.util.List<TradeMatcher.MatchedBook> books = new ArrayList<>(matched.books());
 		for (TradeMatcher.MatchedBook book : actual.books()) {
-			boolean sameOffer = false;
+			if (book.parts().isEmpty()) continue;
+			boolean duplicate = false;
 			for (TradeMatcher.MatchedBook prev : books) {
-				if (prev.offerIndex() == book.offerIndex()) { sameOffer = true; break; }
+				if (prev.offerIndex() == book.offerIndex()
+						&& prev.price() == book.price()
+						&& prev.parts().equals(book.parts())
+						&& dev.trademaster.compat.McItem.sameItemSameComponents(prev.result(), book.result())) {
+					duplicate = true;
+					break;
+				}
 			}
-			if (!sameOffer) books.add(book);
+			if (!duplicate) books.add(book);
 		}
 		return new TradeMatcher.MatchedTrade(List.copyOf(books), matched.consumed(), matched.needsVersion());
 	}

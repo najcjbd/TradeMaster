@@ -914,12 +914,10 @@ public class GrindstoneRecycler implements BookDisposal {
 		Minecraft mc = Minecraft.getInstance();
 		var player = mc.player;
 		if (player == null) return;
-		// best effort: return the occupant of an occupied drop destination while the
-		// inventory menu is still open, before closing it
-		tryUnstageOnExit(player);
 		// the helper closes only when the server can return the cursor stack; with a
-		// full inventory the menu is left for the player instead of dropping the item
-		Interactions.closeMenuSafely(player);
+		// full inventory the menu is left for the player instead of dropping the item.
+		// Close FIRST so tryUnstageOnExit sees the inventory menu it requires.
+		if (Interactions.closeMenuSafely(player)) tryUnstageOnExit(player);
 		if (!undoOffhandStage(player)) deferStagedUndo(player);
 		restoreHotbarSelection(player);
 	}
@@ -1099,10 +1097,9 @@ public class GrindstoneRecycler implements BookDisposal {
 	}
 
 	private StepResult fail(net.minecraft.client.player.LocalPlayer player, String key) {
-		// best effort: return the occupant of an occupied drop destination while the
-		// inventory menu is still open
-		tryUnstageOnExit(player);
-		if (player.containerMenu != player.inventoryMenu) Interactions.closeMenuSafely(player);
+		// best effort: close first, then reverse an occupied drop-destination staging
+		// against the inventory menu tryUnstageOnExit requires
+		if (Interactions.closeMenuSafely(player)) tryUnstageOnExit(player);
 		// best effort: if the staging swap's sync has arrived, put the displaced item
 		// back before the run stops; a swap still in flight is finished by the deferred
 		// undo once the server answers

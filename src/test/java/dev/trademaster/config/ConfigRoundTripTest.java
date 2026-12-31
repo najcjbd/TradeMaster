@@ -683,13 +683,16 @@ class ConfigRoundTripTest {
 
 	@Test
 	void sameResultLegacyGoodsSaveAsDistinctEntries() {
-		ConfigTest.read(c(), parse("""
+		JsonObject root = parse("""
 				{"offers":{"goods":[
 				  {"result":"minecraft:composter","maxPrice":9,"costs":[]},
 				  {"result":"minecraft:composter","maxPrice":1,"costs":[]}
-				]}}"""));
+				]}}""");
+		ConfigTest.read(c(), root);
 		assertEquals(2, c().goods.size());
-		JsonObject root = ConfigTest.write(c());
+		// writeInto merges with the existing root: the claimedLegacy path must not
+		// hand the same legacy object to both same-result variants
+		ConfigTest.writeInto(c(), root);
 		JsonArray saved = root.getAsJsonObject("offers").getAsJsonArray("goods");
 		assertEquals(2, saved.size());
 		JsonObject first = saved.get(0).getAsJsonObject();

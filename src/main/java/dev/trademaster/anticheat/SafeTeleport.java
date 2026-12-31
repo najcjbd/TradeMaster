@@ -371,7 +371,8 @@ public final class SafeTeleport {
 			if (!teleport.remoteServer && teleport.serverRestoreDone) teleport.restoreClientEntities();
 			teleport.entitySnapshots.clear();
 			active = null;
-			teleport.player.setNoGravity(teleport.prevNoGravity);
+			// a queued 26.3 fall-reset still owns gravity until its final stage
+			teleport.player.setNoGravity(fallResetTarget == null ? teleport.prevNoGravity : true);
 			teleport.guard.finishTp(teleport.player.position());
 			dev.trademaster.core.RerollController.debug("safe-tp: arrived " + teleport.player.position());
 			if (teleport.after != null) teleport.after.run();
@@ -875,8 +876,10 @@ public final class SafeTeleport {
 		/*if (fallResetTarget == null) return false;
 		LocalPlayer p = mc == null ? null : mc.player;
 		if (p == null || mc.level == null || mc.getConnection() == null) {
+			if (p != null) p.setNoGravity(fallResetPrevNoGravity);
 			fallResetTarget = null;
 			fallResetStage = 0;
+			fallResetDimension = null;
 			return false;
 		}
 		if (fallResetDimension != null && !mc.level.dimension().equals(fallResetDimension)) {

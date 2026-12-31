@@ -138,7 +138,10 @@ public final class Preconditions {
 			for (int slot = 0; slot < costs.size(); slot++) {
 				TradeOfferSpec.TradeCost cost = costs.get(slot);
 				if (cost == null || cost.item() == null || config.isAirItem(cost.item())) continue;
-				int needed = slot == 0 ? price : (cost.count() < 0 ? 1 : cost.count());
+				// a positive count is a CAP on what the offer may charge (it may charge
+				// less or nothing); only the price slot uses the price, and any non-zero
+				// declared slot asks for at least one payable item
+				int needed = slot == 0 ? price : (cost.count() == 0 ? 0 : 1);
 				if (needed <= 0) continue;
 				Item item = McRegistry.value(McBuiltIn.items(), cost.item());
 				if (item == null) continue;
@@ -240,7 +243,7 @@ public final class Preconditions {
 				slots.add(new OfferCosts.CostSlot(ItemStack.EMPTY, null));
 				continue;
 			}
-			int needed = slot == 0 ? price : (cost.count() < 0 ? 1 : cost.count());
+			int needed = slot == 0 ? price : (cost.count() == 0 ? 0 : 1);
 			Item item = needed <= 0 ? null
 					: McRegistry.value(McBuiltIn.items(), cost.item());
 			if (item == null) {

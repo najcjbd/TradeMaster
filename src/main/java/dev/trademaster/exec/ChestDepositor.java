@@ -725,11 +725,11 @@ public class ChestDepositor implements BookDisposal {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
 		if (player == null) return;
-		// restore an occupied drop-destination staging while the inventory menu is open
-		tryUnstageOnExit(player);
 		// the helper closes only when the server can return the cursor stack; with a
-		// full inventory the menu is left for the player instead of dropping the item
-		Interactions.closeMenuSafely(player);
+		// full inventory the menu is left for the player instead of dropping the item.
+		// Close FIRST: tryUnstageOnExit needs the inventory menu open, and a menu that
+		// was open during the failure previously made it skip the restore forever.
+		if (Interactions.closeMenuSafely(player)) tryUnstageOnExit(player);
 		if (!undoOffhandStage(player)) deferStagedUndo(player);
 		restoreHotbarSelection(player);
 	}

@@ -200,7 +200,7 @@ public class MaliLibAdapter implements IConfigHandler {
 	private static <T extends IConfigBase> T labeled(T option, String key) {
 		//? if >=1.21.1 {
 		((ConfigBase<?>) option).setTranslatedName(I18n.get(key));
-		option.setComment(key + ".comment");
+		option.setComment(I18n.get(key + ".comment"));
 		//?} else {
 		/*((ConfigBase<?>) option).setComment("");*/
 		//?}

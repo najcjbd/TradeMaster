@@ -53,10 +53,11 @@ public final class McPlayer {
 		//?}
 	}
 
-	/** Whether {@code pos} is within the player's block reach plus {@code range}. 26.1
-	 * renamed {@code canInteractWithBlock}; the same eye-to-block-box test exists from
-	 * 1.21. Before that the 4.5-block vanilla reach is reproduced explicitly rather than
-	 * using a centre-distance test, which was far stricter than the game itself. */
+	/** Whether {@code pos} is within the player's block reach. 26.1 renamed
+	 * {@code canInteractWithBlock}; 1.21+ checks the eye-to-block shape with a range
+	 * buffer. 1.19-1.20's server allows eye-to-center <= 6 blocks, while 1.18.2's
+	 * server uses (feet + 1.5) to center <= 6; reproduce those exact server limits so
+	 * a pre-click gate never permits an interaction the server will reject. */
 	public static boolean withinBlockInteractionRange(Player player, BlockPos pos, double range) {
 		//? if >=26.1 {
 		/*return player.isWithinBlockInteractionRange(pos, range);*/
@@ -67,7 +68,9 @@ public final class McPlayer {
 		return player.getEyePosition().distanceToSqr(center) <= 36.0;*/
 		//?} else {
 		/*net.minecraft.world.phys.Vec3 center = net.minecraft.world.phys.Vec3.atCenterOf(pos);
-		return player.distanceToSqr(center) < 64.0;*/
+		net.minecraft.world.phys.Vec3 legacyEye = new net.minecraft.world.phys.Vec3(
+				player.getX(), player.getY() + 1.5, player.getZ());
+		return legacyEye.distanceToSqr(center) <= 36.0;*/
 		//?}
 	}
 
