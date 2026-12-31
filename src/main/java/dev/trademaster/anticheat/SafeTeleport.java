@@ -68,17 +68,18 @@ public final class SafeTeleport {
 	private static final int PUSH_STABLE_TICKS = 4;
 	private static final double PUSH_STABLE_EPS_SQR = 1.6E-5;
 	private static final double PUSH_TOLERANCE = 0.08;
-	private static final double PUSH_STOP_MARGIN = 0.32;
-	private static final double PUSH_BEHIND_OFFSET = 0.22;
+	private static final double PUSH_OVERLAP_DEPTH = 0.03;
+	private static final int PUSH_HOLD_MAX_TICKS = 20;
+	private static final double PUSH_MOVED_EPS_SQR = 4.0E-4;
 	private static final double PUSH_STAGE_DISTANCE = 0.9;
 	private static final double PUSH_RETREAT_DISTANCE = 1.1;
 	private static final double PUSH_STEP = 0.2;
-	private static final int PUSH_MAX_ROUNDS = 4;
+	private static final int PUSH_MAX_ROUNDS = 16;
 	private static final int PUSH_ROUND_TICKS = 80;
 	private static final int PUSH_RETREAT_TICKS = 12;
 	private static final int PUSH_SYNC_MAX_TICKS = 30;
 	private static final int PUSH_APPROACH_TICKS = 200;
-	private static final int PUSH_TOTAL_TICKS = 600;
+	private static final int PUSH_TOTAL_TICKS = 1200;
 
 	/** Test hooks: treat the integrated server like a remote server, and/or force the
 	 * block-only fallback path so the remote push-back branch is exercised. */
@@ -100,6 +101,10 @@ public final class SafeTeleport {
 	private PushPhase pushPhase = PushPhase.NONE;
 	private int pushTargetIndex = 0;
 	private int pushRound = 0;
+	private int pushBehindMisses = 0;
+	private @Nullable Vec3 pushContactPoint = null;
+	private @Nullable Vec3 pushHoldStartPos = null;
+	private int pushHoldTicks = 0;
 	private int pushPhaseTicks = 0;
 	private int pushTotalTicks = 0;
 	private int pushStableTicks = 0;
@@ -431,6 +436,9 @@ public final class SafeTeleport {
 			return false;
 		}
 		this.pushRound = 0;
+		this.pushBehindMisses = 0;
+		this.pushContactPoint = null;
+		this.pushHoldStartPos = null;
 		this.pushPath = null;
 		this.pushPhaseTicks = 0;
 		return startPushApproach(mc, p, snapshot, entity);
@@ -471,7 +479,15 @@ public final class SafeTeleport {
 		}
 		this.pushFloorY = stage.y;
 		if (p.position().distanceToSqr(stage) < 0.0025) {
-			return beginPushRound(mc, p, snapshot, entity);
+			// No walking needed; let tickPushApproach consume the one-point staged path
+			// next tick instead of recursing straight into beginPushRound.
+			List<Vec3> staged = new ArrayList<>();
+			staged.add(p.position());
+			this.pushPath = staged;
+			this.pushPathIndex = 1;
+			this.pushPhase = PushPhase.APPROACH;
+			this.pushPhaseTicks = 0;
+			return false;
 		}
 		List<Vec3> approach = planPath(mc, p, p.position(), stage, true);
 		if (approach == null) {
@@ -488,25 +504,35 @@ public final class SafeTeleport {
 	}
 
 	private boolean tickPushApproach(Minecraft mc, LocalPlayer p) {
-		if (this.pushPath == null || this.pushPathIndex >= this.pushPath.size()
-				|| this.pushPhaseTicks > PUSH_APPROACH_TICKS) {
-			if (this.pushPath != null && this.pushPathIndex >= this.pushPath.size()) {
-				this.pushPath = null;
-				Entity snapshotEntity = mc.level.getEntity(
-						this.entitySnapshots.get(this.pushTargetIndex).id());
-				if (snapshotEntity == null || !snapshotEntity.isAlive()) {
-					this.pushTargetIndex++;
-					this.pushPhase = PushPhase.NEXT_TARGET;
-					this.pushPhaseTicks = 0;
-					return false;
-				}
-				return beginPushRound(mc, p, this.entitySnapshots.get(this.pushTargetIndex), snapshotEntity);
+		if (this.pushPath == null) {
+			Entity snapshotEntity = mc.level.getEntity(
+					this.entitySnapshots.get(this.pushTargetIndex).id());
+			if (snapshotEntity == null || !snapshotEntity.isAlive()) {
+				this.pushTargetIndex++;
+				this.pushPhase = PushPhase.NEXT_TARGET;
+				this.pushPhaseTicks = 0;
+				return false;
 			}
+			return startPushApproach(mc, p, this.entitySnapshots.get(this.pushTargetIndex), snapshotEntity);
+		}
+		if (this.pushPhaseTicks > PUSH_APPROACH_TICKS) {
 			dev.trademaster.core.RerollController.debug("safe-tp: push-back approach timed out");
 			this.pushTargetIndex++;
 			this.pushPhase = PushPhase.NEXT_TARGET;
 			this.pushPhaseTicks = 0;
 			return false;
+		}
+		if (this.pushPathIndex >= this.pushPath.size()) {
+			this.pushPath = null;
+			Entity snapshotEntity = mc.level.getEntity(
+					this.entitySnapshots.get(this.pushTargetIndex).id());
+			if (snapshotEntity == null || !snapshotEntity.isAlive()) {
+				this.pushTargetIndex++;
+				this.pushPhase = PushPhase.NEXT_TARGET;
+				this.pushPhaseTicks = 0;
+				return false;
+			}
+			return beginPushRound(mc, p, this.entitySnapshots.get(this.pushTargetIndex), snapshotEntity);
 		}
 		Vec3 next = this.pushPath.get(this.pushPathIndex++);
 		applyPushStep(p, next);
@@ -530,8 +556,15 @@ public final class SafeTeleport {
 		// would move it the wrong way.
 		double ox = p.getX() - cur.x;
 		double oz = p.getZ() - cur.z;
-		if (ox * this.pushDirX + oz * this.pushDirZ > -0.3
-				&& p.position().distanceToSqr(cur) < 4.0) {
+		if (ox * this.pushDirX + oz * this.pushDirZ > -0.3) {
+			if (++this.pushBehindMisses <= 3) {
+				// The entity moved while we approached; route around it again instead of
+				// abandoning its push-back.
+				this.pushPath = null;
+				this.pushPhase = PushPhase.APPROACH;
+				this.pushPhaseTicks = 0;
+				return false;
+			}
 			dev.trademaster.core.RerollController.debug("safe-tp: not behind entity for push-back");
 			this.pushTargetIndex++;
 			this.pushPhase = PushPhase.NEXT_TARGET;
@@ -540,6 +573,15 @@ public final class SafeTeleport {
 		}
 		this.pushRound++;
 		this.pushRoundTicks = 0;
+		this.pushHoldTicks = 0;
+		this.pushHoldStartPos = null;
+		// Stop just inside the collision distance and then stand still: the server
+		// pushes the entity away for a few ticks until the boxes separate. Chasing it
+		// every tick would keep accelerating it and overshoot on normal latency.
+		double reach = (p.getBbWidth() + entity.getBbWidth()) * 0.5;
+		double offset = Math.max(0.01, reach - PUSH_OVERLAP_DEPTH);
+		this.pushContactPoint = new Vec3(cur.x - this.pushDirX * offset, this.pushFloorY,
+				cur.z - this.pushDirZ * offset);
 		this.pushPhase = PushPhase.PUSH;
 		this.pushPhaseTicks = 0;
 		return false;
@@ -558,23 +600,30 @@ public final class SafeTeleport {
 		double dx = snapshot.position().x - cur.x;
 		double dz = snapshot.position().z - cur.z;
 		double dist = Math.sqrt(dx * dx + dz * dz);
-		boolean stop = dist <= PUSH_TOLERANCE || dist <= PUSH_STOP_MARGIN
-				|| this.pushRoundTicks >= PUSH_ROUND_TICKS;
-		if (!stop && dist > 1.0E-4) {
-			double ux = dx / dist;
-			double uz = dz / dist;
-			if (ux * this.pushDirX + uz * this.pushDirZ < 0.4) stop = true; // overshot
-			else {
-				Vec3 wanted = new Vec3(cur.x - ux * PUSH_BEHIND_OFFSET, this.pushFloorY,
-						cur.z - uz * PUSH_BEHIND_OFFSET);
-				Vec3 next = stepHorizontal(p.position(), wanted, PUSH_STEP, this.pushFloorY);
-				if (next.distanceToSqr(p.position()) > 1.0E-8) {
-					applyPushStep(p, next);
-				}
-				this.pushRoundTicks++;
-				return false;
-			}
+		if (dist <= PUSH_TOLERANCE || this.pushRoundTicks >= PUSH_ROUND_TICKS) {
+			return stopPushRound(snapshot, cur, p, dist);
 		}
+		Vec3 contact = this.pushContactPoint;
+		if (contact == null) return stopPushRound(snapshot, cur, p, dist);
+		if (p.position().distanceToSqr(contact) > 0.0025) {
+			Vec3 next = stepHorizontal(p.position(), contact, PUSH_STEP, this.pushFloorY);
+			if (next.distanceToSqr(p.position()) > 1.0E-8) applyPushStep(p, next);
+			this.pushRoundTicks++;
+			return false;
+		}
+		// Stand still just inside collision range and let server collision push the
+		// entity until it separates (or the hold budget ends).
+		if (this.pushHoldStartPos == null) this.pushHoldStartPos = cur;
+		this.pushHoldTicks++;
+		boolean moved = cur.distanceToSqr(this.pushHoldStartPos) > PUSH_MOVED_EPS_SQR;
+		if (!moved && this.pushHoldTicks < PUSH_HOLD_MAX_TICKS) {
+			this.pushRoundTicks++;
+			return false;
+		}
+		return stopPushRound(snapshot, cur, p, dist);
+	}
+
+	private boolean stopPushRound(EntitySnapshot snapshot, Vec3 cur, LocalPlayer p, double dist) {
 		this.pushRetreatPoint = null;
 		this.pushPhase = PushPhase.RETREAT;
 		this.pushPhaseTicks = 0;
@@ -788,9 +837,16 @@ public final class SafeTeleport {
 		return snapshots;
 	}
 
-	private static boolean isTouchRestorable(LocalPlayer player, Entity entity) {
+	/** Pushable entities the player must keep clearance from on an entity-avoiding path. */
+	private static boolean isPushableObstacle(LocalPlayer player, Entity entity) {
 		return entity != player && entity.isAlive() && !entity.isSpectator() && entity.isPushable()
 				&& !(entity instanceof ItemEntity) && !(entity instanceof ExperienceOrb);
+	}
+
+	/** Pushable entities we may snapshot/restore: other players are never moved back. */
+	private static boolean isTouchRestorable(LocalPlayer player, Entity entity) {
+		return isPushableObstacle(player, entity)
+				&& !(entity instanceof net.minecraft.world.entity.player.Player);
 	}
 
 	/** A standable position at the target x/z, preferring the player's current floor. */
@@ -941,13 +997,12 @@ public final class SafeTeleport {
 		return !requireFloor || hasFloor(mc, player, position);
 	}
 
-	/** True when the player box would overlap (or nearly overlap) a pushable entity. Used
-	 * only by the entity-avoiding TP-to-item pass; TP-to-villager/back/fallback routes
-	 * remain block-only and rely on {@link #restoreEntities()} for touched entities. */
+	/** True when the player box would overlap (or nearly overlap) a pushable entity
+	 * during the entity-avoiding pass (TP-to-item and every remote-server teleport). */
 	private static boolean entityBlocked(Minecraft mc, LocalPlayer player, AABB box) {
 		AABB query = box.inflate(ENTITY_CLEARANCE);
 		return !mc.level.getEntitiesOfClass(Entity.class, query,
-				e -> isTouchRestorable(player, e)).isEmpty();
+				e -> isPushableObstacle(player, e)).isEmpty();
 	}
 
 	/** True when a collision shape sits directly under the feet (within a few centimetres),
