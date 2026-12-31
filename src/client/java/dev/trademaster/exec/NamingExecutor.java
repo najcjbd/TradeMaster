@@ -352,6 +352,9 @@ public class NamingExecutor {
 			return Result.RUNNING;
 		}
 		if (config.phaseTimeoutsEnabled && this.stageTicks > 40) return failed("anvil-open");
+		// one open request is already in flight: a duplicate use packet makes the server
+		// close the first AnvilMenu and allocate a new container id, breaking the bind
+		if (this.openSent) return Result.RUNNING;
 		// slow-mode pacing ticks on EVERY tick, deliberately before the 5-tick retry
 		// gate below: inside that gate it only counted once per 5 ticks, so a large
 		// interactDelay starved the retries and the stage died at its 40-tick cap

@@ -37,10 +37,13 @@ public class LockTradeExecutor {
 	 * the wait cannot flip the verdict. */
 	private final int preBookCount;
 	private int stage = 0;
+	private static final int PICKUP_WAIT_TICKS = 60;
 	private int pickupWaitTicks = 0;
 	private int confirmTicks = 0;
 	private boolean drifted = false;
 	private boolean uncertain = false;
+	/** The raw click produced no server result at all: the server refused/ignored it. */
+	private boolean refused = false;
 	/** The slot previews a still-locked future trade (nothing can be bought there). */
 	private boolean preview = false;
 	/** Nearby matching drops before the clicks (see {@link #droppedMatches}). */
@@ -140,6 +143,10 @@ public class LockTradeExecutor {
 		return this.uncertain;
 	}
 
+	public boolean refused() {
+		return this.refused;
+	}
+
 	public boolean preview() {
 		return this.preview;
 	}
@@ -185,22 +192,28 @@ public class LockTradeExecutor {
 					this.drifted = true;
 					return Result.FAILED;
 				}
-				client.gameMode.handleContainerInput(this.menu.containerId, 2, 0, ContainerInput.PICKUP, client.player);
+				if (!this.menu.getCarried().isEmpty()) {
+					this.refused = true;
+					return Result.FAILED;
+				}
+				sendPickupClick(client.player);
 				this.pickupWaitTicks = 0;
 				this.stage = 2;
 			}
 			case 2 -> {
-				// a rejected trade leaves the result slot empty and nothing on the
-				// cursor: verify the item actually landed before closing, otherwise
-				// the run would treat the villager as locked and dispatch it
-				if (this.menu.getCarried().isEmpty()) {
-					// The PICKUP click was SENT (handleContainerInput applies it locally but
-					// sends the packet regardless of whether the local apply succeeded), so an
-					// empty cursor only means WE cannot see the result yet — the server may have
-					// applied it. Report the outcome as UNKNOWN, never as a clean rejection, or
-					// the caller retries the same slot and buys a SECOND book.
-					if (++this.pickupWaitTicks > 10) {
-						this.uncertain = true;
+				if (client.player.containerMenu != this.menu) {
+					this.uncertain = true;
+					return Result.FAILED;
+				}
+				// The pickup click is sent RAW (no local prediction): a successful server
+				// click syncs the result onto the cursor, a drift sends a different stack.
+				// Wait for that server state before trusting carriedMatches/closing.
+				ItemStack carried = this.menu.getCarried();
+				if (carried.isEmpty()) {
+					if (++this.pickupWaitTicks > PICKUP_WAIT_TICKS) {
+						// no server-visible result ever arrived: the click did not buy anything
+						// on this menu, so let the controller treat it as a clean rejection
+						this.refused = true;
 						return Result.FAILED;
 					}
 					return Result.RUNNING;
@@ -294,6 +307,16 @@ public class LockTradeExecutor {
 		}
 		return resultMatches(this.expected, offer.getResult())
 				&& offer.getResult().getCount() >= this.expected.purchase().result().getCount();
+	}
+
+	/** Sends the result-slot pickup as a raw container click, without local prediction, so
+	 * the server's sync is the only evidence and drift/rejection can be observed. */
+	private void sendPickupClick(LocalPlayer player) {
+		it.unimi.dsi.fastutil.ints.Int2ObjectMap<net.minecraft.network.HashedStack> changed =
+				new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>();
+		player.connection.send(new net.minecraft.network.protocol.game.ServerboundContainerClickPacket(
+				this.menu.containerId, this.menu.getStateId(), (short) 2, (byte) 0,
+				ContainerInput.PICKUP, changed, net.minecraft.network.HashedStack.EMPTY));
 	}
 
 	private boolean carriedMatches() {

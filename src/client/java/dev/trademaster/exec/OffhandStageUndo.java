@@ -116,8 +116,8 @@ public final class OffhandStageUndo {
 					|| off.getCount() != p.displaced.getCount()) {
 				continue;
 			}
-			if (plainResult && !p.displaced.isEmpty()) {
-				relocatePlainResult(player, p.slot);
+			if (plainResult && !p.displaced.isEmpty() && !relocatePlainResult(player, p.slot)) {
+				continue; // wait (bounded by p.ticks) for a slot; never swap the result into offhand
 			}
 			int previousSelection = player.getInventory().getSelectedSlot();
 			if (previousSelection != p.slot) Interactions.selectHotbarSlot(player, p.slot);

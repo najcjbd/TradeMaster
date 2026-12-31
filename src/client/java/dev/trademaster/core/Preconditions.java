@@ -5,6 +5,7 @@ import dev.trademaster.config.EnchantmentTarget;
 import dev.trademaster.config.GoodSpec;
 import dev.trademaster.config.TradeMasterConfig;
 import dev.trademaster.config.TradeOfferSpec;
+import dev.trademaster.matching.OfferCosts;
 import dev.trademaster.matching.TradeMatcher;
 import dev.trademaster.strategy.LecternRestock;
 import dev.trademaster.strategy.RigTarget;
@@ -19,6 +20,7 @@ import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -54,8 +56,19 @@ public final class Preconditions {
 				TradeMasterConfig.INSTANCE.sendAwayButtonPos);
 	}
 
+	public static @Nullable Component check(@Nullable RunSession session) {
+		if (session == null) return check();
+		return check(session.lecternPos, session.summonButtonPos, session.sendAwayButtonPos, session);
+	}
+
 	public static @Nullable Component check(@Nullable BlockPos lectern,
 			@Nullable BlockPos summonButton, @Nullable BlockPos sendAwayButton) {
+		return check(lectern, summonButton, sendAwayButton, null);
+	}
+
+	private static @Nullable Component check(@Nullable BlockPos lectern,
+			@Nullable BlockPos summonButton, @Nullable BlockPos sendAwayButton,
+			@Nullable RunSession session) {
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
 		Minecraft client = Minecraft.getInstance();
 		LocalPlayer player = client.player;
@@ -68,98 +81,79 @@ public final class Preconditions {
 		if (summonButton == null) return missing("trademaster.settings.summonButtonPos");
 		if (sendAwayButton == null) return missing("trademaster.settings.sendAwayButtonPos");
 
-		// the SAME live set the matcher can actually match: a row buildNeeds leaves out
-		// (air result, vanilla minimum above its max, no longer tradeable) must not
-		// demand materials here, or the run is refused (or stopped mid-run) for a trade
-		// no villager can ever offer
-		List<EnchantmentTarget> enabled = new ArrayList<>();
-		for (EnchantmentTarget target : config.enabledTargets()) {
-			if (TradeMatcher.targetMatchable(target)) enabled.add(target);
-		}
-		List<GoodSpec> goods = new ArrayList<>();
-		for (GoodSpec good : config.enabledGoods()) {
-			if (TradeMatcher.goodMatchable(good)) goods.add(good);
-		}
-		if (enabled.isEmpty() && goods.isEmpty()) {
-			return Component.translatable("trademaster.message.no_enchantments");
+		// Requirements follow the matcher's LIVE needs when a run session exists: a row
+		// covered by a named villager, a locked target, or a hunt-reduced budget must
+		// not keep demanding its full configured items/price. Without a session (legacy
+		// callers) fall back to every matchable configured target/good.
+		Map<Identifier, Integer> liveBudgets = session == null ? null : session.matcher.needBudgets();
+		List<TradeOfferSpec> demandSpecs = new ArrayList<>();
+		List<Integer> demandPrices = new ArrayList<>();
+		if (liveBudgets != null) {
+			for (Map.Entry<Identifier, Integer> need : liveBudgets.entrySet()) {
+				Identifier id = need.getKey();
+				int price = need.getValue() == null ? 0 : need.getValue();
+				if (price <= 0) continue;
+				EnchantmentTarget target = config.enchantments.get(id);
+				GoodSpec good = target == null ? config.goodFor(id) : null;
+				if (target != null) {
+					if (!target.enabled() || !TradeMatcher.targetMatchable(target)) continue;
+					demandSpecs.add(config.specFor(id));
+					demandPrices.add(price);
+				} else if (good != null) {
+					if (!good.enabled() || !TradeMatcher.goodMatchable(good)) continue;
+					demandSpecs.add(good.spec());
+					demandPrices.add(price);
+				}
+			}
+		} else {
+			for (EnchantmentTarget target : config.enabledTargets()) {
+				if (!TradeMatcher.targetMatchable(target)) continue;
+				demandSpecs.add(config.specFor(target.id()));
+				demandPrices.add(target.maxPrice());
+			}
+			for (GoodSpec good : config.enabledGoods()) {
+				if (!TradeMatcher.goodMatchable(good)) continue;
+				demandSpecs.add(good.spec());
+				demandPrices.add(good.maxPrice());
+			}
+			if (demandSpecs.isEmpty()) {
+				return Component.translatable("trademaster.message.no_enchantments");
+			}
 		}
 
-		// What the specs declare: for each target, the SUM of that target's slots per
+		// What the specs declare: for each demand, the SUM of that demand's slots per
 		// item (an "unlimited" slot asks for at least one), then the largest such total
-		// across targets. Slot 1 is the price slot: its item is required in that target's
-		// own price amount. An air item means the slot is free. The per-target sum (not
-		// the per-slot max) matches the matcher's allowance, which also sums a target's
-		// slots of the same item.
+		// across demands. The price slot uses the live budget (hunt mark-1 included);
+		// an air item means the slot is free.
 		Map<Item, Integer> required = new LinkedHashMap<>();
 		boolean emeraldPrice = false;
-		// only targets whose price cap actually prices EMERALDS feed the floor below
-		List<EnchantmentTarget> emeraldFloorTargets = new ArrayList<>();
-		int goodEmeraldCap = 0;
-		for (EnchantmentTarget target : enabled) {
-			TradeOfferSpec spec = config.specFor(target.id());
+		int emeraldCap = 0;
+		for (int d = 0; d < demandSpecs.size(); d++) {
+			TradeOfferSpec spec = demandSpecs.get(d);
+			int price = demandPrices.get(d);
 			List<TradeOfferSpec.TradeCost> costs = spec.costs();
 			Map<Item, Integer> perTarget = new LinkedHashMap<>();
 			for (int slot = 0; slot < costs.size(); slot++) {
 				TradeOfferSpec.TradeCost cost = costs.get(slot);
 				if (cost == null || cost.item() == null || config.isAirItem(cost.item())) continue;
-				// the amount the player must CARRY, not the comparison cap: an
-				// "unlimited" slot needs one item, while the cap is the comparison
-				// sentinel used by the matcher
-				// 0 = "this slot is not required" (the matcher skips it), so it must
-				// not be demanded here either; a negative amount is "no limit" and
-				// only needs one item to be payable
-				int needed = slot == 0
-						? target.maxPrice()
-						: (cost.count() < 0 ? 1 : cost.count());
+				int needed = slot == 0 ? price : (cost.count() < 0 ? 1 : cost.count());
 				if (needed <= 0) continue;
 				Item item = BuiltInRegistries.ITEM.get(cost.item()).map(Holder::value).orElse(null);
 				if (item == null) continue;
-				// The emerald FLOOR (see below) is derived from the price cap, so it only
-				// applies when the PRICE slot (slot 0) charges emeralds — or when a later
-				// emerald slot is unbounded and its real amount cannot be known. A later
-				// slot with a declared count demands exactly that count below; applying the
-				// price floor there made the precheck refuse emerald-cheap specs (e.g. 5
-				// emeralds in slot 2 with a book price slot) as "need 64 emeralds".
-				if (cost.item().equals(TradeOfferSpec.EMERALD) && (slot == 0 || cost.count() < 0)) {
+				// only the PRICE slot's item uses the price cap as its needed amount;
+				// a later unbounded emerald slot only demands the declared minimum (1)
+				if (slot == 0 && cost.item().equals(TradeOfferSpec.EMERALD)) {
 					emeraldPrice = true;
-					if (!emeraldFloorTargets.contains(target)) emeraldFloorTargets.add(target);
+					emeraldCap = Math.max(emeraldCap, price);
 				}
 				perTarget.merge(item, needed, Integer::sum);
 			}
-			perTarget.forEach((item, amount) -> required.merge(item, amount, Math::max));
-		}
-		// custom goods declare the same kind of cost slots, with the good's price cap
-		for (GoodSpec good : goods) {
-			List<TradeOfferSpec.TradeCost> costs = good.spec().costs();
-			Map<Item, Integer> perTarget = new LinkedHashMap<>();
-			for (int slot = 0; slot < costs.size(); slot++) {
-				TradeOfferSpec.TradeCost cost = costs.get(slot);
-				if (cost == null || cost.item() == null || config.isAirItem(cost.item())) continue;
-				int needed = slot == 0
-						? good.maxPrice()
-						: (cost.count() < 0 ? 1 : cost.count());
-				if (needed <= 0) continue;
-				Item item = BuiltInRegistries.ITEM.get(cost.item()).map(Holder::value).orElse(null);
-				if (item == null) continue;
-				// The emerald FLOOR (see below) is derived from the price cap, so it only
-				// applies when the PRICE slot (slot 0) charges emeralds — or when a later
-				// emerald slot is unbounded and its real amount cannot be known. A later
-				// slot with a declared count demands exactly that count below; applying the
-				// price floor there made the precheck refuse emerald-cheap specs (e.g. 5
-				// emeralds in slot 2 with a book price slot) as "need 64 emeralds".
-				if (cost.item().equals(TradeOfferSpec.EMERALD) && (slot == 0 || cost.count() < 0)) {
-					emeraldPrice = true;
-					goodEmeraldCap = Math.max(goodEmeraldCap, good.maxPrice());
-				}
-				perTarget.merge(item, needed, Integer::sum);
+			for (Map.Entry<Item, Integer> entry : perTarget.entrySet()) {
+				required.merge(entry.getKey(), entry.getValue(), Math::max);
 			}
-			perTarget.forEach((item, amount) -> required.merge(item, amount, Math::max));
 		}
 		if (emeraldPrice) {
-			// the emerald floor (largest EMERALD price cap, raised by hunt / the 64 cap)
-			// still governs the emerald budget machinery
-			int floor = emeraldFloor(emeraldFloorTargets);
-			required.merge(Items.EMERALD, Math.max(floor, goodEmeraldCap), Math::max);
+			required.merge(Items.EMERALD, emeraldFloor(emeraldCap, session == null), Math::max);
 		}
 
 		// one inventory pass for every item requirement
@@ -239,10 +233,11 @@ public final class Preconditions {
 	/** Emerald requirement: the configured floor, raised by the largest outstanding
 	 * hunt budget when hunt-cheaper is on — a hunt can demand more than any
 	 * configured maxPrice (budget = marked-1), and the run must be able to pay. */
-	private static int emeraldFloor(List<EnchantmentTarget> enabled) {
+	private static int emeraldFloor(int emeraldCap, boolean includeHuntFloor) {
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
-		int floor = config.emeraldFloor(enabled);
-		if (config.huntCheaper) {
+		int floor = Math.max(emeraldCap, config.minLockEmeralds);
+		if (includeHuntFloor && config.huntCheaper) {
+			// legacy/no-session callers have no live need budgets to encode the hunt
 			floor = Math.max(floor, RerollController.maxHuntBudget());
 		}
 		if (config.multiEnchantProtection) {
@@ -275,30 +270,150 @@ public final class Preconditions {
 	/** Re-checks lock materials right before executing the lock trade: every slot the
 	 * LIVE offer charges must be payable (empty slots cost nothing, and an "air" item
 	 * is a datapack's way of saying the same). */
+	/** Whether the inventory can take the lock result once the merchant's payment
+	 * auto-fill and close-time returns are simulated: on a full inventory the cost stacks
+	 * moved into the payment slots can free room, and the leftover cost + result must all
+	 * fit without any server drop. */
+	public static boolean hasRoomForLock(LocalPlayer player, MerchantOffer offer) {
+		if (hasFreeSlot(player)) return true;
+		return tradeFitsFullInventory(player, OfferCosts.chargedCostSlots(offer), offer.getResult());
+	}
+
+	public static boolean hasRoomForLock(LocalPlayer player, List<ItemStack> costStacks,
+			@Nullable ItemStack result) {
+		if (hasFreeSlot(player)) return true;
+		List<OfferCosts.CostSlot> slots = new ArrayList<>(costStacks.size());
+		for (ItemStack cost : costStacks) slots.add(new OfferCosts.CostSlot(cost, null));
+		return tradeFitsFullInventory(player, slots, result);
+	}
+
+	private static boolean tradeFitsFullInventory(LocalPlayer player,
+			List<OfferCosts.CostSlot> costs, @Nullable ItemStack result) {
+		if (result == null || result.isEmpty()) return true;
+		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
+		List<ItemStack> inv = new ArrayList<>(36);
+		for (int i = 0; i < 36; i++) inv.add(player.getInventory().getItem(i).copy());
+		ItemStack[] payments = new ItemStack[]{ItemStack.EMPTY, ItemStack.EMPTY};
+		// MerchantMenu.moveFromInventoryToPaymentSlot scans menu slots 3..38: main
+		// inventory (inventory 9..35) first, then hotbar (0..8), emptying whole stacks
+		// until the payment slot is full or no matching stack remains
+		for (int slot = 0; slot < 2; slot++) {
+			if (slot >= costs.size()) break;
+			OfferCosts.CostSlot cost = costs.get(slot);
+			if (cost == null || cost.stack() == null || cost.stack().isEmpty()) continue;
+			Identifier id = BuiltInRegistries.ITEM.getKey(cost.stack().getItem());
+			if (config.isAirItem(id)) continue;
+			ItemStack payment = ItemStack.EMPTY;
+			Scan:
+			for (int pass = 0; pass < 2; pass++) {
+				int from = pass == 0 ? 9 : 0;
+				int to = pass == 0 ? 36 : 9;
+				for (int i = from; i < to; i++) {
+					ItemStack carried = inv.get(i);
+					if (carried.isEmpty() || !cost.accepts(carried)) continue;
+					if (!payment.isEmpty() && !sameKind(payment, carried)) continue;
+					int max = carried.getMaxStackSize();
+					int room = max - (payment.isEmpty() ? 0 : payment.getCount());
+					if (room <= 0) break Scan;
+					int move = Math.min(room, carried.getCount());
+					if (payment.isEmpty()) {
+						payment = carried.copy();
+						payment.setCount(move);
+					} else {
+						payment.grow(move);
+					}
+					carried.shrink(move);
+					if (carried.isEmpty()) inv.set(i, ItemStack.EMPTY);
+					if (payment.getCount() >= max) break Scan;
+				}
+			}
+			payments[slot] = payment;
+		}
+		// taking the result consumes each payment slot's required amount
+		for (int slot = 0; slot < 2; slot++) {
+			if (slot >= costs.size()) continue;
+			ItemStack costStack = costs.get(slot).stack();
+			if (costStack == null || costStack.isEmpty()) continue;
+			Identifier id = BuiltInRegistries.ITEM.getKey(costStack.getItem());
+			if (config.isAirItem(id)) continue;
+			ItemStack payment = payments[slot];
+			int need = costStack.getCount();
+			if (payment.isEmpty() || payment.getCount() < need) return false;
+			payment.shrink(need);
+			if (payment.isEmpty()) payments[slot] = ItemStack.EMPTY;
+		}
+		// close-time order: carried result first, then leftovers returned from the two
+		// payment slots; any drop means the full inventory is not actually safe
+		if (!placeIntoInventory(inv, result.copy())) return false;
+		for (ItemStack leftover : payments) {
+			if (!leftover.isEmpty() && !placeIntoInventory(inv, leftover.copy())) return false;
+		}
+		return true;
+	}
+
+	private static boolean placeIntoInventory(List<ItemStack> inv, ItemStack stack) {
+		ItemStack remaining = stack;
+		for (int i = 0; i < inv.size() && !remaining.isEmpty(); i++) {
+			ItemStack slot = inv.get(i);
+			if (slot.isEmpty() || !sameKind(slot, remaining)) continue;
+			int room = slot.getMaxStackSize() - slot.getCount();
+			if (room <= 0) continue;
+			int move = Math.min(room, remaining.getCount());
+			slot.grow(move);
+			remaining.shrink(move);
+		}
+		for (int i = 0; i < inv.size() && !remaining.isEmpty(); i++) {
+			ItemStack slot = inv.get(i);
+			if (!slot.isEmpty()) continue;
+			int move = Math.min(remaining.getMaxStackSize(), remaining.getCount());
+			ItemStack placed = remaining.copy();
+			placed.setCount(move);
+			inv.set(i, placed);
+			remaining.shrink(move);
+		}
+		return remaining.isEmpty();
+	}
+
+	private static boolean sameKind(ItemStack a, ItemStack b) {
+		return ItemStack.isSameItemSameComponents(a, b);
+	}
+
 	public static boolean checkLockMaterials(LocalPlayer player, ItemStack costA, ItemStack costB) {
 		return checkLockMaterials(player, List.of(costA, costB));
+	}
+
+	public static boolean checkLockMaterials(LocalPlayer player, MerchantOffer offer) {
+		return shortfall(player, offer) == null;
 	}
 
 	public static boolean checkLockMaterials(LocalPlayer player, List<ItemStack> costs) {
 		return shortfall(player, costs) == null;
 	}
 
+	public static @Nullable Component shortfall(LocalPlayer player, MerchantOffer offer) {
+		return shortfallSlots(player, OfferCosts.chargedCostSlots(offer));
+	}
+
 	/** What the player cannot pay, as a message naming the item and the amount, or
 	 * null when every cost slot is covered. */
 	public static @Nullable Component shortfall(LocalPlayer player, List<ItemStack> costs) {
+		List<OfferCosts.CostSlot> slots = new ArrayList<>(costs.size());
+		for (ItemStack cost : costs) slots.add(new OfferCosts.CostSlot(cost, null));
+		return shortfallSlots(player, slots);
+	}
+
+	private static @Nullable Component shortfallSlots(LocalPlayer player, List<OfferCosts.CostSlot> costs) {
 		TradeMasterConfig config = TradeMasterConfig.INSTANCE;
-		List<ItemStack> pending = new ArrayList<>();
-		for (ItemStack cost : costs) {
-			if (cost == null || cost.isEmpty()) continue;
-			Identifier id = BuiltInRegistries.ITEM.getKey(cost.getItem());
+		List<OfferCosts.CostSlot> pending = new ArrayList<>();
+		for (OfferCosts.CostSlot cost : costs) {
+			if (cost == null || cost.stack() == null || cost.stack().isEmpty()) continue;
+			Identifier id = BuiltInRegistries.ITEM.getKey(cost.stack().getItem());
 			if (config.isAirItem(id)) continue;
 			pending.add(cost);
 		}
 		if (pending.isEmpty()) return null;
-		// match the way vanilla's ItemCost predicate does: the cost's required data must
-		// match, while extra components/tags (say a renamed book) are still accepted
 		int[] need = new int[pending.size()];
-		for (int slot = 0; slot < pending.size(); slot++) need[slot] = pending.get(slot).getCount();
+		for (int slot = 0; slot < pending.size(); slot++) need[slot] = pending.get(slot).stack().getCount();
 		// a stack may satisfy only as much as it holds: without tracking what is left,
 		// one stack would cover several cost slots and the check would pass on items the
 		// player does not have (the server then rejects the purchase)
@@ -312,7 +427,7 @@ public final class Preconditions {
 			if (stack.isEmpty()) continue;
 			for (int slot = 0; slot < pending.size(); slot++) {
 				if (need[slot] <= 0 || remaining[i] <= 0) continue;
-				if (McNbt.matchesCost(stack, pending.get(slot))) {
+				if (pending.get(slot).accepts(stack)) {
 					int take = Math.min(need[slot], remaining[i]);
 					need[slot] -= take;
 					remaining[i] -= take;
@@ -321,9 +436,10 @@ public final class Preconditions {
 		}
 		for (int slot = 0; slot < pending.size(); slot++) {
 			if (need[slot] > 0) {
+				ItemStack wanted = pending.get(slot).stack();
 				return Component.translatable("trademaster.message.material_short_item",
-						itemName(pending.get(slot).getItem()), pending.get(slot).getCount(),
-						pending.get(slot).getCount() - need[slot]);
+						itemName(wanted.getItem()), wanted.getCount(),
+						wanted.getCount() - need[slot]);
 			}
 		}
 		return null;

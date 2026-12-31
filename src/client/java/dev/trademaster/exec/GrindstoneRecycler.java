@@ -959,8 +959,8 @@ public class GrindstoneRecycler implements BookDisposal {
 				|| off.getCount() != displaced.getCount()) {
 			return false;
 		}
-		if (plainResult && !displaced.isEmpty()) {
-			OffhandStageUndo.relocatePlainResult(player, slot);
+		if (plainResult && !displaced.isEmpty() && !OffhandStageUndo.relocatePlainResult(player, slot)) {
+			return false; // let deferStagedUndo wait for a free slot instead of moving the result to offhand
 		}
 		this.stagedHotbarSlot = -1;
 		this.stagedDisplaced = ItemStack.EMPTY;

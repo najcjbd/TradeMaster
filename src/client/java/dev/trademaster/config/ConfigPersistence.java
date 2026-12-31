@@ -803,8 +803,10 @@ public final class ConfigPersistence {
 			if (grindstone.has("pos")) rootPositions.grindstonePos = readPos(grindstone.get("pos"));
 			c.grindstoneOpenRetries = Math.min(Math.max(-1,
 					readInt(grindstone, "openRetries", c.grindstoneOpenRetries)), 999);
-			if (grindstone.has("curseDropYaw")) c.curseDropYaw = readFloat(grindstone.get("curseDropYaw"));
-			if (grindstone.has("curseDropPitch")) c.curseDropPitch = readFloat(grindstone.get("curseDropPitch"));
+			// absent keys mean unset (the writer drops null keys); do not keep a stale
+			// in-memory direction across a reload of a file that omitted them
+			c.curseDropYaw = grindstone.has("curseDropYaw") ? readFloat(grindstone.get("curseDropYaw")) : null;
+			c.curseDropPitch = grindstone.has("curseDropPitch") ? readFloat(grindstone.get("curseDropPitch")) : null;
 			JsonElement customCurses = grindstone.get("customCurses");
 			if (customCurses != null && customCurses.isJsonArray()) {
 				c.customCurseEnchantments.clear();

@@ -94,10 +94,10 @@ public final class SafeTeleport {
 	private final LocalPlayer player;
 	private final MovementGuard guard;
 	private List<Vec3> path;
-	private final Vec3 destination;
+	private Vec3 destination;
 	private final ResourceKey<Level> dimension;
 	private final boolean remoteServer;
-	private final @Nullable Runnable after;
+	private @Nullable Runnable after;
 	private final boolean prevNoGravity;
 	private final List<EntitySnapshot> entitySnapshots;
 	private PushPhase pushPhase = PushPhase.NONE;
@@ -127,6 +127,8 @@ public final class SafeTeleport {
 	/** Final step was applied; the vanilla position packet goes out on the next client
 	 * tick, so the continuation runs one tick later. */
 	private boolean settling = false;
+	/** abort() kept this instance alive only to push back already-touched entities. */
+	private boolean pushbackOnly = false;
 
 	private record EntitySnapshot(int id, Vec3 position, Vec3 velocity) {}
 
@@ -295,6 +297,20 @@ public final class SafeTeleport {
 		}
 		Vec3 to = standPos(mc, player, target, false);
 		if (to == null) to = target;
+		if (active != null) {
+			if (active.pushbackOnly) {
+				active.destination = to;
+				active.guard.permitTp(active.player.position());
+				return true;
+			}
+			return false;
+		}
+		Vec3 from = player.position();
+		if (from.distanceToSqr(to) < 1.0E-4) {
+			guard.permitTp(to);
+			sendFallResetPackets(mc, to);
+			return true;
+		}
 		player.setPos(to.x, to.y, to.z);
 		player.setDeltaMovement(Vec3.ZERO);
 		player.fallDistance = 0.0f;
@@ -310,6 +326,11 @@ public final class SafeTeleport {
 	public static boolean tick() {
 		SafeTeleport teleport = active;
 		if (teleport == null) return true;
+		if (teleport.pushbackOnly && (teleport.player.isDeadOrDying()
+				|| !teleport.player.level().dimension().equals(teleport.dimension))) {
+			abandon();
+			return true;
+		}
 		if (teleport.settling) {
 			// On a remote server the client cannot set an entity back itself: if the
 			// unavoidable fallback path touched something, push it back through normal
@@ -352,9 +373,8 @@ public final class SafeTeleport {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level != null) {
 			// Capture entities that walked into the already-validated path after it was
-			// planned, before this step can push them.
-			snapshotEntitiesAt(mc, teleport.player, teleport.player.position(),
-					teleport.entitySnapshots);
+			// planned, before this step can push them. Never snapshot the current box:
+			// an entity already touching us before the teleport must not be "restored".
 			snapshotEntitiesAt(mc, teleport.player, next, teleport.entitySnapshots);
 		}
 		teleport.player.setPos(next.x, next.y, next.z);
@@ -777,14 +797,12 @@ public final class SafeTeleport {
 				this.guard.permitTp(from);
 				return false;
 			}
-			// no walkable return path: move the client with the server instead of
-			// sending a raw destination packet while the client stays at `from`,
-			// which desynced them and could trigger a movement-check snap-back
-			p.setPos(this.destination.x, this.destination.y, this.destination.z);
-			p.setDeltaMovement(Vec3.ZERO);
-			p.fallDistance = 0.0f;
-			p.setOnGround(false);
-			this.guard.permitTp(this.destination);
+			// no walkable return path: end the trip at `from` on both sides rather than
+			// sending a raw jump (which can exceed the server movement threshold or pass
+			// through blocks and snap back)
+			dev.trademaster.core.RerollController.debug(
+					"safe-tp: no return path after push-back; ending at " + from);
+			this.destination = from;
 		}
 		// already at destination (or no return path): reset the server's fall distance
 		// before handing control back, otherwise a descent during push-back can hurt
@@ -833,7 +851,6 @@ public final class SafeTeleport {
 		if (mc != null && mc.level != null) {
 			// entities entering the push-back route (or touched while retreating) must be
 			// snapshotted too, otherwise server-authoritative pushes would leave them displaced
-			snapshotEntitiesAt(mc, p, p.position(), this.entitySnapshots);
 			snapshotEntitiesAt(mc, p, pos, this.entitySnapshots);
 		}
 		p.setPos(pos.x, pos.y, pos.z);
@@ -845,12 +862,45 @@ public final class SafeTeleport {
 
 	/** Drops an in-flight safe teleport without moving further (stop/abort). */
 	public static void abort() {
-		if (active != null) {
-			active.player.setNoGravity(active.prevNoGravity);
-			active.restoreEntities();
-			dev.trademaster.core.RerollController.debug("safe-tp: aborted at " + active.player.position());
+		SafeTeleport teleport = active;
+		if (teleport == null) return;
+		if (teleport.pushbackOnly) return;
+		if (teleport.remoteServer && !teleport.entitySnapshots.isEmpty()) {
+			// a remote server cannot restore touched entities from the client: keep this
+			// instance alive in push-back-only mode anchored at the abort position
+			teleport.pushbackOnly = true;
+			teleport.destination = teleport.player.position();
+			teleport.path = java.util.List.of(teleport.destination);
+			teleport.index = 0;
+			teleport.settling = true;
+			teleport.settleWaitTicks = 0;
+			teleport.restoreStarted = false;
+			teleport.after = null;
+			teleport.pushPhase = PushPhase.NONE;
+			teleport.pushReturnCycles = 0;
+			teleport.pushTargetIndex = 0;
+			teleport.pushPhaseTicks = 0;
+			teleport.pushTotalTicks = 0;
+			return;
 		}
+		teleport.player.setNoGravity(teleport.prevNoGravity);
+		teleport.restoreEntities();
+		dev.trademaster.core.RerollController.debug("safe-tp: aborted at " + teleport.player.position());
 		active = null;
+	}
+
+	/** Drops any in-flight abort push-back immediately (disconnect/teardown). */
+	public static void abandon() {
+		SafeTeleport teleport = active;
+		if (teleport != null) {
+			teleport.player.setNoGravity(teleport.prevNoGravity);
+			teleport.entitySnapshots.clear();
+			active = null;
+		}
+	}
+
+	public static boolean isAbortPushbackActive() {
+		return active != null && active.pushbackOnly;
 	}
 
 	/** Restores pushable entities that overlapped the path/landing to their pre-trip
@@ -917,8 +967,10 @@ public final class SafeTeleport {
 		List<EntitySnapshot> snapshots = new ArrayList<>();
 		if (mc.level == null) return snapshots;
 		Set<Integer> seen = new HashSet<>();
-		for (Vec3 point : path) {
-			snapshotEntitiesAt(mc, player, point, snapshots, seen);
+		// path.get(0) is the player's current position: entities already touching there
+		// were not touched by the teleport
+		for (int i = 1; i < path.size(); i++) {
+			snapshotEntitiesAt(mc, player, path.get(i), snapshots, seen);
 		}
 		return snapshots;
 	}
@@ -937,8 +989,9 @@ public final class SafeTeleport {
 		AABB box = player.getBoundingBox().move(
 				point.x - player.getX(), point.y - player.getY(), point.z - player.getZ())
 				.inflate(0.05);
+		AABB current = player.getBoundingBox().inflate(0.05);
 		for (Entity entity : mc.level.getEntitiesOfClass(Entity.class, box,
-				e -> isTouchRestorable(player, e))) {
+				e -> isTouchRestorable(player, e) && !current.intersects(e.getBoundingBox()))) {
 			if (!seen.add(entity.getId())) continue;
 			snapshots.add(new EntitySnapshot(entity.getId(), entity.position(),
 					entity.getDeltaMovement()));
