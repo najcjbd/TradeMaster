@@ -866,9 +866,11 @@ public class GrindstoneRecycler implements BookDisposal {
 	}
 
 	/** Best-effort reverse of an occupied-destination staging before a failure/stop:
-	 * the raw click is only sent when the exact post-drop state is observed (source
-	 * holds the occupant, destination empty). No wait is needed — the item is never
-	 * dropped, so a rejected click simply leaves it in the source slot. */
+	 * only exact states this staging can explain are touched — the post-drop state
+	 * (source holds the occupant, destination empty), or a pre-drop staged state while
+	 * no DROP packet has been sent yet (destination holds the staged book, source holds
+	 * the displaced occupant). A swap while a drop is in flight could make the server
+	 * drop the player's own item. */
 	private void tryUnstageOnExit(net.minecraft.client.player.LocalPlayer player) {
 		// only a reverse swap already SENT (WAIT state) must not be sent twice; in
 		// DROP_UNSTAGE the click has not gone out yet, so an abort must still send it
@@ -878,10 +880,16 @@ public class GrindstoneRecycler implements BookDisposal {
 		ItemStack sourceNow = player.containerMenu.slots
 				.get(inventoryMenuSlot(this.dropStageSource)).getItem();
 		ItemStack destNow = player.getInventory().getItem(this.dropSlot);
-		if (sourceNow.isEmpty()
-				|| !McItem.sameItemSameComponents(sourceNow, this.dropStageDisplaced)
-				|| sourceNow.getCount() != this.dropStageDisplaced.getCount()
-				|| !destNow.isEmpty()) return;
+		boolean postDrop = destNow.isEmpty()
+				&& McItem.sameItemSameComponents(sourceNow, this.dropStageDisplaced)
+				&& sourceNow.getCount() == this.dropStageDisplaced.getCount();
+		boolean staged = !this.dropSent
+				&& !destNow.isEmpty()
+				&& McItem.sameItemSameComponents(destNow, this.dropStagedBook)
+				&& destNow.getCount() == this.dropStagedBook.getCount()
+				&& McItem.sameItemSameComponents(sourceNow, this.dropStageDisplaced)
+				&& sourceNow.getCount() == this.dropStageDisplaced.getCount();
+		if (!postDrop && !staged) return;
 		McClicks.sendContainerClick(player, player.containerMenu.containerId,
 				player.containerMenu.getStateId(), inventoryMenuSlot(this.dropStageSource),
 				this.dropSlot, McClicks.Click.SWAP);

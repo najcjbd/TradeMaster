@@ -25,6 +25,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -492,7 +493,9 @@ public class MaliLibAdapter implements IConfigHandler {
 		}
 		BlockPos parsed = parsePos(text, false, false);
 		if (parsed != null
-				&& Math.abs(parsed.getX()) <= 64 && Math.abs(parsed.getY()) <= 64 && Math.abs(parsed.getZ()) <= 64) {
+				&& parsed.getX() >= -64 && parsed.getX() <= 64
+				&& parsed.getY() >= -64 && parsed.getY() <= 64
+				&& parsed.getZ() >= -64 && parsed.getZ() <= 64) {
 			setter.accept(parsed);
 		} else if (current == null) {
 			setter.accept(null);
@@ -526,13 +529,15 @@ public class MaliLibAdapter implements IConfigHandler {
 
 	private static void chatRed(String key) {
 		Minecraft client = Minecraft.getInstance();
-		if (client.player == null) {
+		Component message = McText.literal("[Trade Master] ")
+				.append(McText.translatable(key).withStyle(ChatFormatting.RED));
+		if (client.player != null) {
+			McPlayer.sendSystemMessage(client.player, message);
+		} else {
 			// Mod Menu opens this screen on the title screen too; there is no chat there
 			TradeMasterClient.LOGGER.warn("Trade Master settings: {}", key);
-			return;
+			McClient.showToast(client, McText.literal("Trade Master"), message);
 		}
-		McPlayer.sendSystemMessage(client.player, McText.literal("[Trade Master] ")
-				.append(McText.translatable(key).withStyle(ChatFormatting.RED)));
 	}
 
 	private static String posToString(@Nullable BlockPos pos) {
@@ -568,23 +573,27 @@ public class MaliLibAdapter implements IConfigHandler {
 		if (parts.length != 3) return null;
 		Minecraft client = Minecraft.getInstance();
 		BlockPos base = client.player != null ? client.player.blockPosition() : null;
-		int[] coords = new int[3];
+		long[] coords = new long[3];
 		for (int i = 0; i < 3; i++) {
 			String part = parts[i].trim();
 			try {
 				if (part.startsWith("~")) {
 					if (!allowRelative || base == null) return null;
-					int offset = part.length() == 1 ? 0 : Integer.parseInt(part.substring(1));
-					coords[i] = i == 0 ? base.getX() + offset : i == 1 ? base.getY() + offset : base.getZ() + offset;
+					long offset = part.length() == 1 ? 0 : Long.parseLong(part.substring(1));
+					coords[i] = (i == 0 ? base.getX() : i == 1 ? base.getY() : base.getZ()) + offset;
 				} else {
-					coords[i] = Integer.parseInt(part);
+					coords[i] = Long.parseLong(part);
 				}
 			} catch (NumberFormatException e) {
 				return null;
 			}
 		}
+		if (coords[0] < Integer.MIN_VALUE || coords[0] > Integer.MAX_VALUE
+				|| coords[1] < Integer.MIN_VALUE || coords[1] > Integer.MAX_VALUE
+				|| coords[2] < Integer.MIN_VALUE || coords[2] > Integer.MAX_VALUE) return null;
 		if (worldBounds) {
-			if (Math.abs(coords[0]) > 30_000_000 || Math.abs(coords[2]) > 30_000_000) return null;
+			if (coords[0] < -30_000_000L || coords[0] > 30_000_000L
+					|| coords[2] < -30_000_000L || coords[2] > 30_000_000L) return null;
 			int minY;
 			int height;
 			if (client.level != null) {
@@ -594,9 +603,9 @@ public class MaliLibAdapter implements IConfigHandler {
 				minY = -2048;
 				height = 4096;
 			}
-			if (coords[1] < minY || coords[1] >= minY + height) return null;
+			if (coords[1] < minY || coords[1] >= (long) minY + height) return null;
 		}
-		return new BlockPos(coords[0], coords[1], coords[2]);
+		return new BlockPos((int) coords[0], (int) coords[1], (int) coords[2]);
 	}
 
 	private class ConfigGui extends GuiConfigsBase {

@@ -494,7 +494,12 @@ public class AliasListWidget extends AbstractSelectionList<AliasListWidget.Alias
 				this.pendingClear = false;
 				return oldAlias != null;
 			}
-			if (!this.dirty) return false;
+			if (!this.dirty) {
+				// no draft remains: a restored-alias conflict message from a refused
+				// clear must not stay pinned on a row whose stored alias is valid
+				this.conflictKey = null;
+				return false;
+			}
 			String value = this.field.getValue().trim();
 			if (value.isEmpty()) return false;
 			// a single alias above the anvil's 50-char budget can never name a villager

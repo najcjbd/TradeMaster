@@ -399,18 +399,18 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		String[] parts = text.trim().split("[,\\s]+");
 		if (parts.length != 3) return null;
 		BlockPos base = player == null ? null : player.blockPosition();
-		int[] values = new int[3];
+		long[] values = new long[3];
 		for (int i = 0; i < 3; i++) {
 			String part = parts[i];
 			boolean relative = part.startsWith("~");
 			String number = relative ? part.substring(1) : part;
-			int value;
+			long value;
 			if (number.isEmpty()) {
 				if (!relative) return null;
 				value = 0;
 			} else {
 				try {
-					value = Integer.parseInt(number);
+					value = Long.parseLong(number);
 				} catch (NumberFormatException e) {
 					return null;
 				}
@@ -427,17 +427,18 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		}
 		// out-of-world coordinates would make presses/detection target a place the
 		// server rejects or that is beyond the world border — refuse them at parse
-		if (Math.abs(values[0]) > 30_000_000 || Math.abs(values[2]) > 30_000_000) return null;
+		if (values[0] < -30_000_000L || values[0] > 30_000_000L
+				|| values[2] < -30_000_000L || values[2] > 30_000_000L) return null;
 		if (player != null) {
-			if (values[1] < dev.trademaster.compat.McEntity.level(player).dimensionType().minY()
-					|| values[1] >= dev.trademaster.compat.McEntity.level(player).dimensionType().minY()
-							+ dev.trademaster.compat.McEntity.level(player).dimensionType().height()) return null;
+			int minY = dev.trademaster.compat.McEntity.level(player).dimensionType().minY();
+			int height = dev.trademaster.compat.McEntity.level(player).dimensionType().height();
+			if (values[1] < minY || values[1] >= (long) minY + height) return null;
 		} else if (values[1] < -2048 || values[1] > 2047) {
 			// title screen (no level): use the same widest build range readPos accepts,
 			// or the saved position would be silently dropped on reload
 			return null;
 		}
-		return new BlockPos(values[0], values[1], values[2]);
+		return new BlockPos((int) values[0], (int) values[1], (int) values[2]);
 	}
 
 		//? if >=1.20.2 {
@@ -1524,7 +1525,9 @@ public class SettingsListWidget extends AbstractSelectionList<SettingsListWidget
 		/** The delta is a region size: components beyond ±64 are typos that would
 		 * stretch the staging scan over thousands of blocks every cycle. */
 		private static boolean inDeltaRange(BlockPos pos) {
-			return Math.abs(pos.getX()) <= 64 && Math.abs(pos.getY()) <= 64 && Math.abs(pos.getZ()) <= 64;
+			return pos.getX() >= -64 && pos.getX() <= 64
+					&& pos.getY() >= -64 && pos.getY() <= 64
+					&& pos.getZ() >= -64 && pos.getZ() <= 64;
 		}
 
 		public void drawRow(McGraphics context, int mouseX, int mouseY, boolean hovered, float deltaTicks) {

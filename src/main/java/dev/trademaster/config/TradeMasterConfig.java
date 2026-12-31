@@ -222,10 +222,18 @@ public final class TradeMasterConfig {
 	/** A fresh stable key for a newly added good variant; never collides with a good
 	 * key or an enchantment id (all three share the needs table). */
 	public ResourceLocation nextGoodKey() {
+		return nextGoodKey(java.util.Set.of());
+	}
+
+	/** As {@link #nextGoodKey()}, also avoiding ids reserved by the file being loaded
+	 * (enchantment targets are parsed after goods, so the model is still empty then). */
+	public ResourceLocation nextGoodKey(java.util.Set<ResourceLocation> reserved) {
 		for (GoodSpec good : this.goods) noteGoodKey(good.id());
 		for (ResourceLocation id : this.customEnchantNames.keySet()) noteGoodKey(id);
 		for (ResourceLocation id : this.aliasChoices.values()) noteGoodKey(id);
 		for (ResourceLocation id : this.nameHistory.values()) noteGoodKey(id);
+		for (ResourceLocation id : this.tradeSpecs.keySet()) noteGoodKey(id);
+		if (reserved != null) for (ResourceLocation id : reserved) noteGoodKey(id);
 		for (PendingUnproven entry : this.pendingUnproven) {
 			if (entry == null) continue;
 			for (ResourceLocation id : entry.targets) noteGoodKey(id);
@@ -234,7 +242,9 @@ public final class TradeMasterConfig {
 			lastGoodKey = Math.max(lastGoodKey, i);
 			ResourceLocation candidate = McIds.of("trademaster", "good_" + i);
 			if (candidate == null) continue;
-			if (goodFor(candidate) != null || this.enchantments.containsKey(candidate)) continue;
+			if (goodFor(candidate) != null || this.enchantments.containsKey(candidate)
+					|| this.tradeSpecs.containsKey(candidate)
+					|| (reserved != null && reserved.contains(candidate))) continue;
 			return candidate;
 		}
 	}

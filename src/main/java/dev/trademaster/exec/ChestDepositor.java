@@ -926,7 +926,10 @@ public class ChestDepositor implements BookDisposal {
 			this.dropResent = false;
 			return StepResult.RUNNING;
 		}
-		restoreHotbarSelection(player);
+		// FAILED_FULL is always followed by abortCleanly(), which restores the
+		// hotbar selection AFTER undoing any offhand staging swap. Restoring it
+		// here would clear originalSlot first and leave the selection on the
+		// staged slot after that undo selects it.
 		return StepResult.failedFull(McText.translatable("trademaster.message.chests_full"));
 	}
 

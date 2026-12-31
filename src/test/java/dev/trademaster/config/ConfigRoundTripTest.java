@@ -669,6 +669,37 @@ class ConfigRoundTripTest {
 	}
 
 	@Test
+	void generatedGoodKeysSkipFileTargetsAndSpecs() {
+		ConfigTest.read(c(), parse("""
+				{"enchantments":{"trademaster:good_1":{"enabled":false,"level":1,"maxPrice":10}},
+				 "offers":{"specs":{"trademaster:good_2":{"result":"minecraft:enchanted_book"}},
+				   "goods":[{"result":"minecraft:composter"},{"result":"minecraft:composter"},
+				     {"result":"minecraft:composter"}]}}"""));
+		assertEquals(3, c().goods.size());
+		assertEquals(McIds.mc("composter"), c().goods.get(0).id());
+		assertEquals(McIds.of("trademaster", "good_3"), c().goods.get(1).id());
+		assertEquals(McIds.of("trademaster", "good_4"), c().goods.get(2).id());
+	}
+
+	@Test
+	void integerMinValueCannotBypassCoordinateAndDeltaBounds() {
+		ConfigTest.read(c(), parse("""
+				{"configVersion":3,
+				 "worldProfiles":[{"world":"sp:rig","dimension":"minecraft:overworld",
+				   "positions":{"lectern":[-2147483648,64,0],"villagerRegionDelta":[-2147483648,0,0]}}]}"""));
+		assertEquals(1, c().worldProfiles.size());
+		TradeMasterConfig.WorldProfile profile = c().worldProfiles.get(0);
+		assertNull(profile.lecternPos);
+		assertNull(profile.villagerRegionDelta);
+
+		ConfigTest.read(c(), parse("""
+				{"configVersion":3,
+				 "worldProfiles":[{"world":"sp:rig","dimension":"minecraft:overworld",
+				   "positions":{"villagerRegionDelta":[64,-64,0]}}]}"""));
+		assertEquals(new BlockPos(64, -64, 0), c().worldProfiles.get(0).villagerRegionDelta);
+	}
+
+	@Test
 	void handWrittenUnknownKeysSurviveASave() {
 		// a note at the root, a note inside a section, and one nested in a spec entry
 		JsonObject root = parse("""

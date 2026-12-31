@@ -9,6 +9,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Auto-eat manager. While the pipeline is running (between actions, never mid-lock or
@@ -39,6 +40,33 @@ public final class AutoEat {
 	private static boolean useKeyHeld = false;
 	private static boolean swapInSent = false;
 	private static boolean swapOutSent = false;
+	/** Survives reset(): restores an interrupted main-inventory swap (or a temporary
+	 * hotbar selection) once the player is back in control. */
+	private static PendingUndo pendingUndo = null;
+	private static java.util.UUID ownerUuid = null;
+
+	private static final class PendingUndo {
+		final java.util.UUID player;
+		final int originalSlot;
+		final int foodSlot;
+		final ItemStack originalStack;
+		final ItemStack foodStack;
+		final boolean swapped;
+		int ticks = 0;
+		int retries = 0;
+		boolean sent = false;
+		int waitTicks = 0;
+
+		PendingUndo(java.util.UUID player, int originalSlot, int foodSlot,
+				ItemStack originalStack, ItemStack foodStack, boolean swapped) {
+			this.player = player;
+			this.originalSlot = originalSlot;
+			this.foodSlot = foodSlot;
+			this.originalStack = originalStack.copy();
+			this.foodStack = foodStack.copy();
+			this.swapped = swapped;
+		}
+	}
 
 	private AutoEat() {}
 
@@ -49,6 +77,7 @@ public final class AutoEat {
 	public static void reset() {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc == null ? null : mc.player;
+		queuePendingUndo(player);
 		if (useKeyHeld) {
 			releaseUseKey(mc);
 			if (player != null && player.isUsingItem()) player.stopUsingItem();
@@ -122,6 +151,7 @@ public final class AutoEat {
 		}
 		if (bestSlot < 0 || best == null) return false;
 
+		ownerUuid = player.getUUID();
 		originalSlot = dev.trademaster.compat.McPlayer.selectedSlot(player);
 		foodSlot = bestSlot;
 		foodStack = player.getInventory().getItem(bestSlot).copy();
@@ -145,6 +175,10 @@ public final class AutoEat {
 
 	/** Drives an in-progress auto-eat; true while the pipeline must wait. */
 	public static boolean tickActive(Minecraft mc) {
+		if (pendingUndo != null) {
+			tickPendingUndo(mc);
+			if (pendingUndo != null) return true;
+		}
 		if (stage == Stage.IDLE) return false;
 		LocalPlayer player = mc.player;
 		if (player == null || mc.level == null || mc.gameMode == null || player.connection == null
@@ -340,6 +374,93 @@ public final class AutoEat {
 		}
 		retries++;
 		ticks = 0;
+	}
+
+
+
+	private static void queuePendingUndo(@Nullable LocalPlayer player) {
+		if (pendingUndo != null) return;
+		if (originalSlot < 0 || foodSlot < 0) return;
+		if (!swapped && foodSlot == originalSlot) return;
+		java.util.UUID uuid = player != null ? player.getUUID() : ownerUuid;
+		if (uuid == null) return;
+		pendingUndo = new PendingUndo(uuid, originalSlot, foodSlot,
+				originalStack, foodStack, swapped);
+		ownerUuid = null;
+	}
+
+	private static void tickPendingUndo(Minecraft mc) {
+		PendingUndo p = pendingUndo;
+		if (p == null) return;
+		LocalPlayer player = mc == null ? null : mc.player;
+		if (mc == null || mc.level == null || mc.gameMode == null || player == null
+				|| player.connection == null) return;
+		if (!p.player.equals(player.getUUID())) {
+			pendingUndo = null;
+			return;
+		}
+		if (player.isDeadOrDying() || mc.isPaused() || McClient.screen(mc) != null
+				|| player.containerMenu != player.inventoryMenu) return;
+		if (++p.ticks > 600) {
+			pendingUndo = null;
+			return;
+		}
+		if (!p.swapped) {
+			if (p.foodSlot != p.originalSlot && dev.trademaster.compat.McPlayer.selectedSlot(player) == p.foodSlot) {
+				Interactions.selectHotbarSlot(player, p.originalSlot);
+			}
+			pendingUndo = null;
+			return;
+		}
+		ItemStack inOriginal = player.getInventory().getItem(p.originalSlot);
+		ItemStack inFood = player.getInventory().getItem(p.foodSlot);
+		if (restoredLayout(inOriginal, inFood, p.originalStack, p.foodStack)) {
+			pendingUndo = null;
+			return;
+		}
+		if (!swappedLayout(inOriginal, inFood, p.originalStack, p.foodStack)) {
+			// inventory moved on (player edited slots): never swap blindly
+			pendingUndo = null;
+			return;
+		}
+		if (p.sent) {
+			if (++p.waitTicks < 20) return;
+			if (p.retries >= 3) {
+				pendingUndo = null;
+				return;
+			}
+			p.retries++;
+			p.sent = false;
+			p.waitTicks = 0;
+		}
+			dev.trademaster.compat.McClicks.sendContainerClick(player,
+					player.containerMenu.containerId, player.containerMenu.getStateId(),
+					p.foodSlot, p.originalSlot, dev.trademaster.compat.McClicks.Click.SWAP);
+		p.sent = true;
+		p.waitTicks = 0;
+	}
+
+	private static boolean restoredLayout(ItemStack originalSlotStack, ItemStack foodSlotStack,
+			ItemStack originalStack, ItemStack foodStack) {
+		if (!exactStack(originalSlotStack, originalStack)) return false;
+		if (foodStack.isEmpty()) return foodSlotStack.isEmpty();
+		if (foodSlotStack.isEmpty()) return foodStack.getCount() <= 1;
+		return dev.trademaster.compat.McItem.sameItemSameComponents(foodSlotStack, foodStack)
+				&& foodSlotStack.getCount() <= foodStack.getCount();
+	}
+
+	private static boolean swappedLayout(ItemStack originalSlotStack, ItemStack foodSlotStack,
+			ItemStack originalStack, ItemStack foodStack) {
+		if (!exactStack(foodSlotStack, originalStack)) return false;
+		if (foodStack.isEmpty()) return originalSlotStack.isEmpty();
+		if (originalSlotStack.isEmpty()) return foodStack.getCount() <= 1;
+		return dev.trademaster.compat.McItem.sameItemSameComponents(originalSlotStack, foodStack)
+				&& originalSlotStack.getCount() <= foodStack.getCount();
+	}
+
+	private static boolean exactStack(ItemStack a, ItemStack b) {
+		if (b.isEmpty()) return a.isEmpty();
+		return !a.isEmpty() && dev.trademaster.compat.McItem.sameItemSameComponents(a, b) && a.getCount() == b.getCount();
 	}
 
 	private static boolean sameStack(ItemStack a, ItemStack b) {

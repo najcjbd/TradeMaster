@@ -43,5 +43,27 @@ public final class McClient {
 		//?}
 	}
 
+	/** Shows a title-screen rejection as a system toast (there is no chat there). */
+	public static void showToast(Minecraft mc, Component title, Component message) {
+		if (mc == null) return;
+		//? if >=26.2 {
+		/*net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(
+				mc.gui.toastManager(), new net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId(),
+				title, message);*/
+		//?} elif >=1.21.4 {
+		net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(
+				mc.getToastManager(), new net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId(),
+				title, message);
+		//?} elif >=1.21.1 {
+		/*net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(
+				mc.getToasts(), new net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId(),
+				title, message);*/
+		//?} else {
+		/*net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(
+				mc.getToasts(), net.minecraft.client.gui.components.toasts.SystemToast.SystemToastIds.TUTORIAL_HINT,
+				title, message);*/
+		//?}
+	}
+
 	private McClient() {}
 }

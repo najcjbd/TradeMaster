@@ -511,9 +511,9 @@ public final class ConfigPersistence {
 	private static void clampProfile(TradeMasterConfig.WorldProfile p) {
 		p.villagerSphereRadius = Math.max(1, Math.min(64, p.villagerSphereRadius));
 		if (p.villagerRegionDelta != null
-				&& (Math.abs(p.villagerRegionDelta.getX()) > 64
-				|| Math.abs(p.villagerRegionDelta.getY()) > 64
-				|| Math.abs(p.villagerRegionDelta.getZ()) > 64)) {
+				&& (p.villagerRegionDelta.getX() < -64 || p.villagerRegionDelta.getX() > 64
+				|| p.villagerRegionDelta.getY() < -64 || p.villagerRegionDelta.getY() > 64
+				|| p.villagerRegionDelta.getZ() < -64 || p.villagerRegionDelta.getZ() > 64)) {
 			p.villagerRegionDelta = null;
 		}
 		while (p.chestPositions.size() > TradeMasterConfig.MAX_CHESTS) {
@@ -944,7 +944,7 @@ public final class ConfigPersistence {
 					}
 					if (c.goodFor(key) != null || c.enchantments.containsKey(key)
 							|| fileEnchantmentIds.contains(key)) {
-						key = c.nextGoodKey();
+						key = c.nextGoodKey(fileEnchantmentIds);
 					}
 					List<TradeOfferSpec.TradeCost> costs = readCosts(o.get("costs"));
 					if (costs.isEmpty()) costs = TradeOfferSpec.defaultGoodCosts();
@@ -1030,9 +1030,9 @@ public final class ConfigPersistence {
 				|| c.curseDropPitch < -90f || c.curseDropPitch > 90f)) c.curseDropPitch = null;
 		// the delta is a size bounded ±64 in both GUIs
 		if (c.villagerRegionDelta != null
-				&& (Math.abs(c.villagerRegionDelta.getX()) > 64
-				|| Math.abs(c.villagerRegionDelta.getY()) > 64
-				|| Math.abs(c.villagerRegionDelta.getZ()) > 64)) {
+				&& (c.villagerRegionDelta.getX() < -64 || c.villagerRegionDelta.getX() > 64
+				|| c.villagerRegionDelta.getY() < -64 || c.villagerRegionDelta.getY() > 64
+				|| c.villagerRegionDelta.getZ() < -64 || c.villagerRegionDelta.getZ() > 64)) {
 			c.villagerRegionDelta = null;
 		}
 		c.villagerSphereRadius = Math.max(1, Math.min(64, c.villagerSphereRadius));
@@ -1560,14 +1560,15 @@ public final class ConfigPersistence {
 		if (e == null || !e.isJsonArray() || e.getAsJsonArray().size() != 3) return null;
 		JsonArray arr = e.getAsJsonArray();
 		try {
-			int x = arr.get(0).getAsInt();
-			int y = arr.get(1).getAsInt();
-			int z = arr.get(2).getAsInt();
+			long x = arr.get(0).getAsLong();
+			long y = arr.get(1).getAsLong();
+			long z = arr.get(2).getAsLong();
 			// sanity bounds mirroring the GUIs; no level is available at load
-			// time, so y is checked against the widest vanilla build range
-			if (Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000) return null;
+			// time, so y is checked against the widest vanilla build range. Compare
+			// as long so Integer.MIN_VALUE / out-of-int values cannot wrap past it.
+			if (x < -30_000_000L || x > 30_000_000L || z < -30_000_000L || z > 30_000_000L) return null;
 			if (y < -2048 || y > 2047) return null;
-			return new BlockPos(x, y, z);
+			return new BlockPos((int) x, (int) y, (int) z);
 		} catch (RuntimeException ex) {
 			return null;
 		}

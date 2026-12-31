@@ -48,7 +48,19 @@ public class TradeMatcher {
 	 * matched an enabled target at sufficient level; {@code bookEnchantments} is the
 	 * book's FULL set (lock fingerprints must reject any change to it, matched or not). */
 	public record MatchedBook(List<MatchPart> parts, List<MatchPart> bookEnchantments, int price,
-			int offerIndex, List<ItemStack> costs, ItemStack result) {
+			int offerIndex, List<ItemStack> costs, ItemStack result,
+			List<OfferCosts.CostSlot> chargedCosts) {
+		public MatchedBook {
+			chargedCosts = chargedCosts == null ? List.of() : List.copyOf(chargedCosts);
+		}
+
+		/** Compatibility constructor for fingerprints without live cost predicates. */
+		public MatchedBook(List<MatchPart> parts, List<MatchPart> bookEnchantments, int price,
+				int offerIndex, List<ItemStack> costs, ItemStack result) {
+			this(parts, bookEnchantments, price, offerIndex, costs, result,
+					costs.stream().map(c -> new OfferCosts.CostSlot(
+							c == null ? ItemStack.EMPTY : c, null)).toList());
+		}
 		/** This book's parts as an item's display name would be, for a custom good. */
 		/** Canonical copy of a book's charged cost slots, for the drift fingerprint: the
 		 * live offer must charge the same items in the same amounts right before the
@@ -456,7 +468,8 @@ public class TradeMatcher {
 				int goodPrice = offerPrice(offer);
 				List<MatchPart> itemParts = List.of(new MatchPart(good.id(), 0));
 				qualifying.add(new MatchedBook(itemParts, List.of(), goodPrice, i,
-						MatchedBook.fingerprintCosts(OfferCosts.slots(offer)), result.copy()));
+						MatchedBook.fingerprintCosts(OfferCosts.slots(offer)), result.copy(),
+					OfferCosts.chargedCostSlots(offer)));
 				continue;
 			}
 			if (!result.is(Items.ENCHANTED_BOOK)) continue;
@@ -506,6 +519,7 @@ public class TradeMatcher {
 			Integer comboMark = parts.size() >= 2 ? this.comboHuntPrices.get(comboKey(parts)) : null;
 			if (comboMark != null) {
 				if (price >= comboMark) continue;
+				if (price > comboBudgetCap(parts)) continue;
 			} else {
 				// otherwise the price must fit the sum of the matched targets'
 				// current budget slots; prices clamp at 64 server-side, so the cap
@@ -514,7 +528,8 @@ public class TradeMatcher {
 				if (price > Math.min(budget, 64)) continue;
 			}
 			qualifying.add(new MatchedBook(parts, bookEnchantments, price, i,
-					MatchedBook.fingerprintCosts(OfferCosts.slots(offer)), result.copy()));
+					MatchedBook.fingerprintCosts(OfferCosts.slots(offer)), result.copy(),
+					OfferCosts.chargedCostSlots(offer)));
 		}
 		if (qualifying.isEmpty()) return null;
 		// one purchase locks the villager: buy the cheapest qualifying book
@@ -693,6 +708,25 @@ public class TradeMatcher {
 		if (marked == null) return target.maxPrice();
 		return Math.min(marked - 1, target.maxPrice());
 	}
+	/** Sum of each combo part's live configured budget (hunt mark-1 when present,
+	 * otherwise maxPrice), capped at 64 like admission. A recorded combo ratchet must
+	 * not override a mid-run maxPrice drop. */
+	private int comboBudgetCap(List<MatchPart> parts) {
+		int budget = 0;
+		for (MatchPart part : parts) {
+			EnchantmentTarget target = this.targets.get(part.id());
+			if (target != null) {
+				budget += budgetFor(part.id(), target);
+				continue;
+			}
+			GoodSpec good = TradeMasterConfig.INSTANCE.goodFor(part.id());
+			if (good != null) {
+				Integer marked = this.huntPrices.get(part.id());
+				budget += marked != null ? Math.min(marked - 1, good.maxPrice()) : good.maxPrice();
+			}
+		}
+		return Math.min(budget, 64);
+	}
 
 	/** Re-queues every still-enabled hunt-marked target at marked-1. Runs after
 	 * buildNeeds/deduct/dropLocked so a locked enchantment is never dropped from
@@ -738,14 +772,15 @@ public class TradeMatcher {
 		List<EnchantmentTarget> enabled = TradeMasterConfig.INSTANCE.enabledTargets();
 		Set<ResourceLocation> enabledIds = new HashSet<>();
 		for (EnchantmentTarget target : enabled) {
-			enabledIds.add(target.id());
 			// the same guard buildNeeds applies: a target whose vanilla minimum price
 			// exceeds its max can never be offered, and leaving it in `targets` let it
-			// ride along as a combo passenger on someone else's budget
-			if (!this.huntPrices.containsKey(target.id())
-					&& targetPriceUnreachable(target)) continue;
+			// ride along as a combo passenger on someone else's budget. Ids failing these
+			// filters are not added to enabledIds, so an existing need/target is pruned
+			// below (e.g. a tag reload made the target's price floor unreachable).
+			if (targetPriceUnreachable(target)) continue;
 			// a row switched off with an AIR result is not offered either
 			if (!targetResultUsable(target.id())) continue;
+			enabledIds.add(target.id());
 			// refresh the target reference: the user may have edited level/price
 			// mid-run and tryMatch's level check reads from this map
 			this.targets.put(target.id(), target);
@@ -758,10 +793,6 @@ public class TradeMatcher {
 			// survive hunt.
 			if (this.needs.containsKey(target.id())) continue;
 			if (lockedIds.contains(target.id()) && !this.huntPrices.containsKey(target.id())) continue;
-			// same guard as buildNeeds: config-budgeted targets that can never match
-			// stay out (hunt-marked targets keep their cheaper-than-mark budget)
-			if (!this.huntPrices.containsKey(target.id())
-					&& targetPriceUnreachable(target)) continue;
 			if (!registryTradeable(target.id())) continue;
 			int budget = budgetFor(target.id(), target);
 			// hunt budget exhausted (marked ≤ 1): nothing cheaper can exist; and a
