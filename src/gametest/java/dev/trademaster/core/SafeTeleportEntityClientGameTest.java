@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.villager.Villager;
@@ -141,6 +142,46 @@ public class SafeTeleportEntityClientGameTest implements FabricClientGameTest {
 					}
 				});
 				System.out.println("[TM-GAMETEST] entity-preferred safe tp avoids touching entities ok");
+
+				// 4. An entity spawned into the path after the teleport was planned must be
+				// snapshotted dynamically and restored (rather than silently pushed).
+				Vec3 lateStart = new Vec3(6.5, 100.0, -2.5);
+				Vec3 lateDest = new Vec3(0.5, 100.0, -2.5);
+				Vec3 latePos = new Vec3(3.5, 100.0, -2.5);
+				world.getServer().runCommand("tp @p 6.5 100 -2.5");
+				context.waitFor((Minecraft mc) -> mc.player != null
+						&& mc.player.position().distanceTo(lateStart) < 0.3, 100);
+				context.runOnClient((Minecraft mc) -> {
+					MovementGuard lateGuard = new MovementGuard();
+					lateGuard.start(mc.player.position());
+					if (!SafeTeleport.start(lateDest, lateGuard, null, false)) {
+						throw new AssertionError("late-entity safe tp did not start");
+					}
+				});
+				world.getServer().runCommand("summon minecraft:villager 3.5 100 -2.5 {Invulnerable:1b}");
+				int lateId = world.getServer().computeOnServer(server -> {
+					var list = server.overworld().getEntitiesOfClass(Villager.class,
+							AABB.ofSize(latePos, 3, 3, 3));
+					if (list.isEmpty()) return -1;
+					Villager v = list.get(0);
+					var attr = v.getAttribute(Attributes.MOVEMENT_SPEED);
+					if (attr != null) attr.setBaseValue(0.0);
+					return v.getId();
+				});
+				if (lateId < 0) throw new AssertionError("late villager did not spawn");
+				boolean lateDone = false;
+				for (int i = 0; i < 200; i++) {
+					context.waitTick();
+					lateDone = context.computeOnClient((Minecraft mc) -> {
+						if (!SafeTeleport.isActive()) return true;
+						return SafeTeleport.tick();
+					});
+					if (lateDone) break;
+				}
+				if (!lateDone) throw new AssertionError("late-entity safe tp did not finish");
+				context.waitTicks(5);
+				assertEntityNear(context, world, lateId, latePos, "villager spawned into path");
+				System.out.println("[TM-GAMETEST] dynamically captured late villager ok");
 			} finally {
 				context.runOnClient((Minecraft mc) -> SafeTeleport.abort());
 			}
